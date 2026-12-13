@@ -14,5 +14,14 @@ class Settings(BaseSettings):
     s3_bucket: str = "documents"
     s3_region: str = "us-east-1"
 
+    # Auth: Google ID token in, our own session JWT (httpOnly cookie) out.
+    google_client_id: str = ""
+    jwt_secret: str = "change-me-locally-at-least-32-characters"  # set a long random value in production
+    session_ttl_minutes: int = 60 * 24 * 7
+    cookie_secure: bool = False  # True in production (HTTPS only)
+
+    # React dev server, allowed to call the API with cookies.
+    cors_origins: list[str] = ["http://localhost:5173"]
+
 
 settings = Settings()

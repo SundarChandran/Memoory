@@ -81,7 +81,8 @@ class User(TimestampMixin, Base):
     name: Mapped[str | None] = mapped_column(String(255))
     avatar_url: Mapped[str | None] = mapped_column(Text)
 
-    products: Mapped[list["Product"]] = relationship(back_populates="user")
+    # passive_deletes: let Postgres ON DELETE CASCADE remove the rows.
+    products: Mapped[list["Product"]] = relationship(back_populates="user", passive_deletes=True)
 
 
 class Product(TimestampMixin, Base):
@@ -134,7 +135,8 @@ class Product(TimestampMixin, Base):
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
     user: Mapped[User] = relationship(back_populates="products")
-    documents: Mapped[list["Document"]] = relationship(back_populates="product")
+    documents: Mapped[list["Document"]] = relationship(
+        back_populates="product", passive_deletes=True)
 
 
 class Document(TimestampMixin, Base):

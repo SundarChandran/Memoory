@@ -19,11 +19,27 @@ Out of scope: EMI or payment tracking, and bill payments (CRED already does this
 | OCR | Tesseract |
 | Embeddings | Local free model (bge-small) |
 | Reasoning LLM | Claude Haiku 5.5 (primary), Ollama (fallback) |
-| Auth | Google login (OAuth), one profile per Google account |
+| Auth | Google Sign-In ID token, verified by the backend, which then issues its own session JWT in an httpOnly cookie. One profile per Google account. See note below. |
 | Workflow DSL | YAML rules run by a background worker |
 | CI/CD | GitHub Actions (public repo, free runners) |
 | Hosting | k3s on Oracle Cloud Always Free |
 | Integration | MCP server + A2A agents |
+
+### Note: login flow (2026-12-13)
+1. React shows the "Sign in with Google" button and receives an **ID token**.
+2. `POST /auth/google` verifies the token with Google's public keys (signature, audience = our client ID, expiry, verified email).
+3. The backend upserts the user by Google `sub` (stable id, not email) and sets a session JWT cookie: `httpOnly` (JS can't read it), `SameSite=Lax` (CSRF protection), `Secure` in production.
+4. Every API route reads the cookie via the `current_user` dependency and filters by `user_id`. Another user's product returns 404, not 403.
+
+Why not the full OAuth redirect flow: we only need identity, not access to Google APIs, so no client secret and no redirect URIs are needed.
+
+### Note: product rules (2026-12-13)
+- `warranty_end_date` / `guarantee_end_date` = purchase date + years (1.5 years = 18 months).
+- Status: `active` while warranty **or** guarantee is still valid; `warranty_expired` once both have ended; unknown dates stay `active`. `replaced` is set only by the user and is never undone automatically.
+- `lifespan_exceeded` = purchase date + lifespan years is in the past. Independent of status.
+- `missing_fields` = which of `purchase_date`, `store`, `cost`, `warranty_years` are empty.
+- A lifespan entered by the user sets `lifespan_source = user` and wins over the LLM estimate.
+- Rules live in `backend/app/products.py`; they run on every create/update, and the worker will run them daily.
 
 ### Note: why SeaweedFS instead of MinIO (2026-12-13)
 MinIO removed its free images from Docker Hub and quay.io in 2026, so `minio/minio` can no longer be pulled.

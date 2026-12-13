@@ -3,8 +3,10 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import health
+from app.api import auth, health, products
+from app.config import settings
 from app.storage import ensure_bucket, get_s3
 
 log = logging.getLogger("memoory")
@@ -25,4 +27,13 @@ app = FastAPI(
     version="0.1.0",
     lifespan=lifespan,
 )
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins,
+    allow_credentials=True,  # needed so the browser sends the session cookie
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 app.include_router(health.router)
+app.include_router(auth.router)
+app.include_router(products.router)

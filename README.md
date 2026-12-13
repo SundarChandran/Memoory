@@ -35,6 +35,21 @@ docker compose up --build     # Postgres + pgvector, SeaweedFS, FastAPI
 
 The backend applies database migrations automatically on start.
 
+**Google login:** create a Web OAuth client in Google Cloud Console (Google Auth Platform → Clients), add `http://localhost:5173` as an authorized JavaScript origin, and put the Client ID in `.env` as `GOOGLE_CLIENT_ID`. Set `JWT_SECRET` to a long random string.
+
+### API so far
+
+| Method | Path | What |
+|---|---|---|
+| POST | `/auth/google` | Log in with a Google ID token, sets the session cookie |
+| POST | `/auth/logout` | Clear the session cookie |
+| GET | `/auth/me` | Current user |
+| POST | `/products` | Create a product (end dates, status and flags are computed) |
+| GET | `/products?status=active\|warranty_expired\|replaced` | Active / Archive / Replaced pages |
+| GET | `/products/{id}` | One product |
+| PATCH | `/products/{id}` | Update only the fields sent |
+| POST | `/products/{id}/replace` | Mark as replaced |
+
 **Live reload:** `docker-compose.override.yml` mounts `backend/` into the container, so saving a Python file restarts the API by itself. No rebuild needed.
 Rebuild only when you change `requirements.txt` or the `Dockerfile`:
 
@@ -65,4 +80,4 @@ pytest
 ```
 
 ## Status
-🚧 Early setup.
+🚧 Backend: login and Products API done. Next: upload + OCR + extraction.
