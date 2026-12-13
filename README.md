@@ -17,5 +17,35 @@ docs/              Architecture and decisions
 
 See [docs/decisions.md](docs/decisions.md) for the architecture decisions and [docs/architecture](docs/architecture/README.md) for the diagrams.
 
+## Run locally
+
+Prerequisite: [Docker Desktop](https://www.docker.com/products/docker-desktop/).
+
+```bash
+cp .env.example .env          # local settings (never commit .env)
+docker compose up --build     # Postgres + pgvector, MinIO, FastAPI
+```
+
+| What | URL |
+|---|---|
+| API docs (Swagger) | http://localhost:8000/docs |
+| Health check | http://localhost:8000/health/ready |
+| MinIO console | http://localhost:9001 (user/password from `.env`) |
+
+The backend applies database migrations automatically on start.
+
+### Backend without Docker (faster for coding)
+
+```bash
+docker compose up -d db minio           # only the dependencies
+cd backend
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
+cp ../.env.example .env
+alembic upgrade head
+uvicorn app.main:app --reload
+pytest
+```
+
 ## Status
 🚧 Early setup.

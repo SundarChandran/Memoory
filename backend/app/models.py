@@ -1,0 +1,211 @@
+"""Database tables. See docs/decisions.md section 3 for the data model."""
+import enum
+import uuid
+from datetime import date, datetime
+from decimal import Decimal
+
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import (
+    ARRAY,
+    Boolean,
+    Date,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db import Base
+
+# bge-small-en-v1.5 produces 384-dimensional vectors.
+EMBEDDING_DIM = 384
+
+
+def _enum(e: type[enum.Enum], name: str) -> Enum:
+    # Stored as VARCHAR + CHECK constraint: easier to change than native PG enums.
+    return Enum(e, name=name, native_enum=False, length=32,
+                values_callable=lambda x: [m.value for m in x])
+
+
+class ProductStatus(str, enum.Enum):
+    active = "active"
+    warranty_expired = "warranty_expired"
+    replaced = "replaced"
+
+
+class LifespanSource(str, enum.Enum):
+    llm = "llm"     # estimated by the Advisor agent
+    user = "user"   # set or overridden by the user
+
+
+class DocType(str, enum.Enum):
+    bill = "bill"
+    warranty_card = "warranty_card"
+    extended_warranty = "extended_warranty"
+    service_report = "service_report"
+    other = "other"
+
+
+class ExtractionStatus(str, enum.Enum):
+    uploaded = "uploaded"
+    processing = "processing"
+    review = "review"        # waiting for the user to confirm
+    confirmed = "confirmed"
+    failed = "failed"
+
+
+class EventType(str, enum.Enum):
+    warranty_expiring = "warranty_expiring"
+    guarantee_expiring = "guarantee_expiring"
+    lifespan_exceeded = "lifespan_exceeded"
+
+
+class TimestampMixin:
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now())
+
+
+class User(TimestampMixin, Base):
+    __tablename__ = "users"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    google_sub: Mapped[str] = mapped_column(String(255), unique=True)  # Google account id
+    email: Mapped[str] = mapped_column(String(320), unique=True)
+    name: Mapped[str | None] = mapped_column(String(255))
+    avatar_url: Mapped[str | None] = mapped_column(Text)
+
+    products: Mapped[list["Product"]] = relationship(back_populates="user")
+
+
+class Product(TimestampMixin, Base):
+    __tablename__ = "products"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True)
+
+    # What it is
+    name: Mapped[str] = mapped_column(String(255))
+    brand: Mapped[str | None] = mapped_column(String(120))
+    model: Mapped[str | None] = mapped_column(String(120))
+    serial_number: Mapped[str | None] = mapped_column(String(120))
+    category: Mapped[str | None] = mapped_column(String(80))
+
+    # Purchase details (from the bill)
+    purchase_date: Mapped[date | None] = mapped_column(Date)
+    store: Mapped[str | None] = mapped_column(String(255))
+    invoice_number: Mapped[str | None] = mapped_column(String(120))
+    cost: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    discount: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    currency: Mapped[str] = mapped_column(String(3), default="INR", server_default="INR")
+
+    # Coverage. Guarantee = replacement, warranty = repair.
+    warranty_years: Mapped[Decimal | None] = mapped_column(Numeric(4, 1))
+    guarantee_years: Mapped[Decimal | None] = mapped_column(Numeric(4, 1))
+    warranty_end_date: Mapped[date | None] = mapped_column(Date, index=True)
+    guarantee_end_date: Mapped[date | None] = mapped_column(Date, index=True)
+    service_center_contact: Mapped[str | None] = mapped_column(Text)
+
+    # Safe-usage lifespan
+    lifespan_years: Mapped[Decimal | None] = mapped_column(Numeric(4, 1))
+    lifespan_source: Mapped[LifespanSource | None] = mapped_column(
+        _enum(LifespanSource, "lifespan_source"))
+
+    # Lifecycle
+    status: Mapped[ProductStatus] = mapped_column(
+        _enum(ProductStatus, "product_status"),
+        default=ProductStatus.active, server_default=ProductStatus.active.value, index=True)
+    replaced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    # Flags (independent of status)
+    lifespan_exceeded: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false")
+    missing_fields: Mapped[list[str]] = mapped_column(
+        ARRAY(String(64)), default=list, server_default="{}")
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    user: Mapped[User] = relationship(back_populates="products")
+    documents: Mapped[list["Document"]] = relationship(back_populates="product")
+
+
+class Document(TimestampMixin, Base):
+    """One uploaded file. A product can have many (bill, warranty card, ...)."""
+    __tablename__ = "documents"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # Null until the user confirms the extracted product.
+    product_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), index=True)
+
+    doc_type: Mapped[DocType] = mapped_column(
+        _enum(DocType, "doc_type"), default=DocType.bill, server_default=DocType.bill.value)
+    file_key: Mapped[str] = mapped_column(String(512), unique=True)  # MinIO object key
+    filename: Mapped[str] = mapped_column(String(255))
+    mime_type: Mapped[str] = mapped_column(String(100))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+
+    ocr_text: Mapped[str | None] = mapped_column(Text)
+    extraction_status: Mapped[ExtractionStatus] = mapped_column(
+        _enum(ExtractionStatus, "extraction_status"),
+        default=ExtractionStatus.uploaded, server_default=ExtractionStatus.uploaded.value)
+
+    product: Mapped[Product | None] = relationship(back_populates="documents")
+    chunks: Mapped[list["DocumentChunk"]] = relationship(
+        back_populates="document", cascade="all, delete-orphan")
+
+
+class DocumentChunk(TimestampMixin, Base):
+    """A piece of a document's text plus its embedding, used for RAG search."""
+    __tablename__ = "document_chunks"
+    __table_args__ = (
+        UniqueConstraint("document_id", "chunk_index"),
+        Index(
+            "ix_document_chunks_embedding_hnsw", "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    # Copied from the document so every search can filter to one user's data.
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    chunk_index: Mapped[int] = mapped_column(Integer)
+    content: Mapped[str] = mapped_column(Text)
+    embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIM))
+
+    document: Mapped[Document] = relationship(back_populates="chunks")
+
+
+class Notification(TimestampMixin, Base):
+    __tablename__ = "notifications"
+    __table_args__ = (
+        # One notification per product per event per due date (no daily duplicates).
+        # due_date is part of the key so an extended warranty can notify again.
+        UniqueConstraint("product_id", "event_type", "due_date",
+                         name="uq_notifications_product_event_due"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    product_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), index=True)
+    event_type: Mapped[EventType] = mapped_column(_enum(EventType, "event_type"))
+    message: Mapped[str] = mapped_column(Text)
+    due_date: Mapped[date] = mapped_column(Date)
+    is_read: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    dismissed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
