@@ -15,7 +15,7 @@ deploy/            Dockerfiles, Helm charts, k3s manifests
 docs/              Architecture and decisions
 ```
 
-See [docs/decisions.md](docs/decisions.md) for the architecture decisions.
+See [docs/decisions.md](docs/decisions.md) for the architecture decisions and [docs/architecture](docs/architecture/README.md) for the diagrams.
 
 ## Status
 🚧 Early setup.
