@@ -14,7 +14,18 @@ REQUIRED_FIELDS = ("purchase_date", "store", "cost", "warranty_years")
 
 
 def add_years(start: date, years: Decimal | None) -> date | None:
-    """purchase_date + 1.5 years -> same day 18 months later (clamped to month end)."""
+    """Add a number of years (decimals allowed) to a date.
+
+    1.5 years = 18 months. If the day doesn't exist in the target month,
+    it is clamped to the month's last day (Jan 31 + 1 month = Feb 28/29).
+
+    Args:
+        start: The start date, usually the purchase date.
+        years: Years to add, or None.
+
+    Returns:
+        The new date, or None if `years` is None.
+    """
     if years is None:
         return None
     months = round(Decimal(years) * 12)
@@ -25,7 +36,20 @@ def add_years(start: date, years: Decimal | None) -> date | None:
 
 
 def refresh_derived(product: Product, today: date | None = None) -> None:
-    """Recompute end dates, status and flags from the stored fields."""
+    """Recompute a product's end dates, status and flags in place.
+
+    Rules (see docs/decisions.md):
+    - Warranty/guarantee end = purchase date + years.
+    - `active` while either cover is valid; `warranty_expired` when both
+      have ended; unknown dates stay `active`.
+    - `replaced` is the user's choice and is never changed here.
+    - `lifespan_exceeded` = past purchase date + lifespan years.
+    - `missing_fields` = which REQUIRED_FIELDS are empty.
+
+    Args:
+        product: The product to update (not saved; the caller commits).
+        today: Override for tests. Defaults to today's UTC date.
+    """
     today = today or datetime.now(UTC).date()
     p = product
 
@@ -50,7 +74,15 @@ def refresh_derived(product: Product, today: date | None = None) -> None:
 
 
 def apply_fields(product: Product, fields: dict) -> None:
-    """Copy user-sent fields onto the product. A user-set lifespan wins over the LLM's."""
+    """Copy validated request fields onto a product.
+
+    If the user sets `lifespan_years`, `lifespan_source` becomes `user`, so
+    the LLM won't overwrite it later.
+
+    Args:
+        product: The product to change.
+        fields: Field name -> new value, from the request body.
+    """
     for key, value in fields.items():
         setattr(product, key, value)
     if "lifespan_years" in fields:

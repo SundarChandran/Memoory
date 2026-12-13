@@ -16,6 +16,12 @@ router = APIRouter(prefix="/products", tags=["products"])
 
 
 def _get_owned(db: Session, user: User, product_id: uuid.UUID) -> Product:
+    """Load a product only if it belongs to the given user.
+
+    Raises:
+        HTTPException 404: The product doesn't exist or belongs to someone
+            else. We use 404, not 403, so we don't reveal it exists.
+    """
     product = db.scalar(
         select(Product).where(Product.id == product_id, Product.user_id == user.id))
     if product is None:
@@ -27,6 +33,14 @@ def _get_owned(db: Session, user: User, product_id: uuid.UUID) -> Product:
 @router.post("", response_model=ProductOut, status_code=status.HTTP_201_CREATED)
 def create_product(body: ProductCreate, db: Session = Depends(get_db),
                    user: User = Depends(current_user)):
+    """Create a product for the logged-in user.
+
+    End dates, status, `lifespan_exceeded` and `missing_fields` are
+    computed from the fields sent; the client can't set them directly.
+
+    Returns:
+        The new product, with HTTP 201.
+    """
     product = Product(user_id=user.id)
     apply_fields(product, body.model_dump(exclude_none=True))
     refresh_derived(product)
@@ -42,7 +56,13 @@ def list_products(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ):
-    """?status=active (Active page), warranty_expired (Archive), replaced (Replaced)."""
+    """List the user's products, newest first.
+
+    Args:
+        product_status: Optional filter, sent as `?status=`.
+            `active` = Active page, `warranty_expired` = Archive page,
+            `replaced` = Replaced page. Omit it to get everything.
+    """
     query = select(Product).where(Product.user_id == user.id)
     if product_status is not None:
         query = query.where(Product.status == product_status)
@@ -52,12 +72,18 @@ def list_products(
 @router.get("/{product_id}", response_model=ProductOut)
 def get_product(product_id: uuid.UUID, db: Session = Depends(get_db),
                 user: User = Depends(current_user)):
+    """Return one of the user's products, or 404."""
     return _get_owned(db, user, product_id)
 
 
 @router.patch("/{product_id}", response_model=ProductOut)
 def update_product(product_id: uuid.UUID, body: ProductUpdate,
                    db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Update only the fields sent in the request (PATCH).
+
+    Derived fields (end dates, status, flags) are recomputed afterwards.
+    `name` can be changed but not cleared.
+    """
     product = _get_owned(db, user, product_id)
     fields = body.model_dump(exclude_unset=True)
     if fields.get("name") is None:
@@ -72,6 +98,12 @@ def update_product(product_id: uuid.UUID, body: ProductUpdate,
 @router.post("/{product_id}/replace", response_model=ProductOut)
 def mark_replaced(product_id: uuid.UUID, db: Session = Depends(get_db),
                   user: User = Depends(current_user)):
+    """Mark a product as replaced (the "Replaced" button).
+
+    Moves it to the Replaced page. It stays accessible and is never moved
+    back automatically. Calling it twice is safe; `replaced_at` keeps the
+    first date.
+    """
     product = _get_owned(db, user, product_id)
     if product.status != ProductStatus.replaced:
         product.status = ProductStatus.replaced

@@ -119,3 +119,14 @@ def test_users_cannot_see_each_others_products(make_user):
     assert bob.get(f"/products/{pid}").status_code == 404
     assert bob.patch(f"/products/{pid}", json={"name": "mine"}).status_code == 404
     assert bob.post(f"/products/{pid}/replace").status_code == 404
+
+
+def test_google_library_errors_become_value_error():
+    from google.auth import exceptions as google_exceptions
+
+    from app.config import settings
+    with patch.object(settings, "google_client_id", "test-client"), \
+         patch("app.auth.id_token.verify_oauth2_token",
+               side_effect=google_exceptions.GoogleAuthError("wrong issuer")):
+        with pytest.raises(ValueError):
+            auth.verify_google_token("x")

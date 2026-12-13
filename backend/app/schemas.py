@@ -9,10 +9,12 @@ from app.models import LifespanSource, ProductStatus
 
 
 class GoogleLogin(BaseModel):
+    """Body of POST /auth/google."""
     credential: str  # the ID token from Google's sign-in button
 
 
 class UserOut(BaseModel):
+    """User data returned to the frontend."""
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
@@ -22,7 +24,10 @@ class UserOut(BaseModel):
 
 
 class ProductFields(BaseModel):
-    """Fields a user (or the LLM, after user confirmation) can set."""
+    """Product fields the user can set (or the LLM, after the user confirms).
+
+    Shared by the create, update and response schemas.
+    """
     brand: str | None = Field(None, max_length=120)
     model: str | None = Field(None, max_length=120)
     serial_number: str | None = Field(None, max_length=120)
@@ -43,15 +48,17 @@ class ProductFields(BaseModel):
 
 
 class ProductCreate(ProductFields):
+    """Body of POST /products. Only `name` is required."""
     name: str = Field(min_length=1, max_length=255)
 
 
 class ProductUpdate(ProductFields):
-    """Only fields sent in the request are changed (PATCH)."""
+    """Body of PATCH /products/{id}. Only the fields sent are changed."""
     name: str | None = Field(None, min_length=1, max_length=255)
 
 
 class ProductOut(ProductFields):
+    """A product as returned by the API, including computed fields."""
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID

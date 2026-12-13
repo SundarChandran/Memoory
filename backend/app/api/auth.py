@@ -14,6 +14,22 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 @router.post("/google", response_model=UserOut)
 def login_with_google(body: GoogleLogin, response: Response, db: Session = Depends(get_db)):
+    """Log in with a Google ID token and start a session.
+
+    Verifies the token, creates the user on first login (or refreshes their
+    email, name and photo), then sets the httpOnly session cookie.
+
+    Args:
+        body: JSON with `credential`, the ID token from the Google button.
+        response: Used to set the session cookie.
+        db: Database session.
+
+    Returns:
+        The logged-in user.
+
+    Raises:
+        HTTPException 401: The token is invalid, expired or for another app.
+    """
     try:
         claims = auth.verify_google_token(body.credential)
     except ValueError as exc:
@@ -43,9 +59,11 @@ def login_with_google(body: GoogleLogin, response: Response, db: Session = Depen
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
 def logout(response: Response):
+    """Log out by deleting the session cookie. Returns 204."""
     response.delete_cookie(auth.COOKIE_NAME)
 
 
 @router.get("/me", response_model=UserOut)
 def me(user: User = Depends(auth.current_user)):
+    """Return the logged-in user. The frontend calls this to check the session."""
     return user

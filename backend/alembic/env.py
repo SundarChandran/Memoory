@@ -17,6 +17,10 @@ target_metadata = Base.metadata
 
 
 def run_migrations_offline() -> None:
+    """Generate migration SQL without a database connection.
+
+    Used by `alembic upgrade head --sql` to print the SQL for review.
+    """
     context.configure(url=settings.database_url, target_metadata=target_metadata,
                       literal_binds=True, compare_type=True)
     with context.begin_transaction():
@@ -24,6 +28,10 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
+    """Connect to Postgres and apply migrations.
+
+    This is the normal path: `alembic upgrade head` (also run on backend start).
+    """
     connectable = engine_from_config(
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.", poolclass=pool.NullPool)

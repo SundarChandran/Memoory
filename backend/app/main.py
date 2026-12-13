@@ -14,6 +14,11 @@ log = logging.getLogger("memoory")
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    """Run once when the API starts (before `yield`) and stops (after).
+
+    On start we make sure the storage bucket exists. If storage is down we
+    only log a warning, so the API still starts and /health/ready reports it.
+    """
     try:
         ensure_bucket(get_s3())
     except Exception as exc:  # noqa: BLE001 - don't block startup; /health/ready reports it

@@ -3,6 +3,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    """App settings, read from environment variables or a `.env` file.
+
+    Each field maps to an upper-case env var, e.g. `s3_bucket` -> S3_BUCKET.
+    """
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str = "postgresql+psycopg://memoory:change-me-locally@localhost:5432/memoory"

@@ -12,6 +12,11 @@ from app.config import settings
 
 
 def get_s3() -> BaseClient:
+    """Create a boto3 S3 client for our configured storage.
+
+    Path-style addressing (`host/bucket/key`) is needed for SeaweedFS and
+    most self-hosted S3 servers. Short timeouts so health checks fail fast.
+    """
     return boto3.client(
         "s3",
         endpoint_url=settings.s3_endpoint,
@@ -28,6 +33,12 @@ def get_s3() -> BaseClient:
 
 
 def bucket_exists(client: BaseClient, bucket: str) -> bool:
+    """Return True if the bucket exists, False if it doesn't.
+
+    Raises:
+        ClientError: For any other S3 error (e.g. wrong credentials), so the
+            caller sees the real problem instead of "missing".
+    """
     try:
         client.head_bucket(Bucket=bucket)
         return True
@@ -38,6 +49,9 @@ def bucket_exists(client: BaseClient, bucket: str) -> bool:
 
 
 def ensure_bucket(client: BaseClient) -> None:
-    """Create the documents bucket on startup if it doesn't exist yet."""
+    """Create the documents bucket if it doesn't exist yet.
+
+    Called on startup, so a fresh local setup needs no manual steps.
+    """
     if not bucket_exists(client, settings.s3_bucket):
         client.create_bucket(Bucket=settings.s3_bucket)
