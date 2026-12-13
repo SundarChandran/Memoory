@@ -1,0 +1,13 @@
+# Local development overrides. Docker Compose loads this file automatically
+# with `docker compose up`, so the backend reloads when you save a file.
+# Deployment (k3s) does not use Compose, so this never reaches production.
+services:
+  backend:
+    volumes:
+      - ./backend:/app          # your code, live, instead of the copy in the image
+    environment:
+      # File-change events don't always cross into Docker on Windows/macOS; poll instead.
+      WATCHFILES_FORCE_POLLING: "true"
+    command: >
+      sh -c "alembic upgrade head &&
+             uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"

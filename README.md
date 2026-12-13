@@ -34,6 +34,22 @@ docker compose up --build     # Postgres + pgvector, MinIO, FastAPI
 
 The backend applies database migrations automatically on start.
 
+**Live reload:** `docker-compose.override.yml` mounts `backend/` into the container, so saving a Python file restarts the API by itself. No rebuild needed.
+Rebuild only when you change `requirements.txt` or the `Dockerfile`:
+
+```bash
+docker compose up --build backend
+```
+
+Useful commands:
+
+```bash
+docker compose logs -f backend                          # follow backend logs
+docker compose exec backend alembic upgrade head        # run migrations manually
+docker compose down                                     # stop everything (data is kept)
+docker compose down -v                                  # stop and delete all local data
+```
+
 ### Backend without Docker (faster for coding)
 
 ```bash
