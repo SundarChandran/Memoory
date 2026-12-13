@@ -42,7 +42,7 @@ flowchart TB
 
     subgraph D["4. Data"]
         PG[("PostgreSQL + pgvector<br/>users · products · documents<br/>chunks/embeddings · notifications")]
-        MinIO[("MinIO<br/>original files")]
+        Store[("SeaweedFS (S3 API)<br/>original files")]
     end
 
     subgraph W["5. Automation"]
@@ -56,7 +56,7 @@ flowchart TB
 
     User --> P
     P <-->|HTTPS / REST| A
-    UploadAPI --> MinIO
+    UploadAPI --> Store
     UploadAPI --> Extractor
     ChatAPI --> Advisor
     Extractor --> OCR
@@ -83,7 +83,7 @@ sequenceDiagram
     actor U as User
     participant UI as React (Upload & Chat)
     participant Up as Upload API
-    participant S3 as MinIO
+    participant S3 as SeaweedFS (S3)
     participant Ex as Extractor Agent
     participant OCR as Tesseract
     participant LLM as LLM Gateway

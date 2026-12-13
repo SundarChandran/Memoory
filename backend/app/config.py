@@ -7,11 +7,12 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://memoory:change-me-locally@localhost:5432/memoory"
 
-    minio_endpoint: str = "localhost:9000"
-    minio_root_user: str = "memoory"
-    minio_root_password: str = "change-me-locally"
-    minio_bucket: str = "documents"
-    minio_secure: bool = False
+    # Any S3-compatible store: SeaweedFS locally, a cloud object store in production.
+    s3_endpoint: str | None = "http://localhost:8333"  # None = real AWS S3
+    s3_access_key: str = "memoory"
+    s3_secret_key: str = "change-me-locally"
+    s3_bucket: str = "documents"
+    s3_region: str = "us-east-1"
 
 
 settings = Settings()

@@ -150,7 +150,7 @@ class Document(TimestampMixin, Base):
 
     doc_type: Mapped[DocType] = mapped_column(
         _enum(DocType, "doc_type"), default=DocType.bill, server_default=DocType.bill.value)
-    file_key: Mapped[str] = mapped_column(String(512), unique=True)  # MinIO object key
+    file_key: Mapped[str] = mapped_column(String(512), unique=True)  # object key in S3 storage
     filename: Mapped[str] = mapped_column(String(255))
     mime_type: Mapped[str] = mapped_column(String(100))
     size_bytes: Mapped[int] = mapped_column(Integer)

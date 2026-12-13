@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.api import health
-from app.storage import ensure_bucket, get_minio
+from app.storage import ensure_bucket, get_s3
 
 log = logging.getLogger("memoory")
 
@@ -13,9 +13,9 @@ log = logging.getLogger("memoory")
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     try:
-        ensure_bucket(get_minio())
+        ensure_bucket(get_s3())
     except Exception as exc:  # noqa: BLE001 - don't block startup; /health/ready reports it
-        log.warning("MinIO not ready at startup: %s", exc)
+        log.warning("Storage not ready at startup: %s", exc)
     yield
 
 
