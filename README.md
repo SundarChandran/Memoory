@@ -2,7 +2,7 @@
 
 Household product lifecycle tracker. Upload your bills and warranty cards. The app tracks warranty, guarantee and safe-usage lifespan, reminds you before anything expires, and answers questions from your documents (RAG).
 
-**Stack:** React · FastAPI · Postgres + pgvector · MinIO · Tesseract · Claude Haiku 5.5 / Ollama · YAML workflows · MCP · A2A · k3s · GitHub Actions
+**Stack:** React · FastAPI · Postgres + pgvector · SeaweedFS (S3) · Tesseract · Claude Haiku 5.5 / Ollama · YAML workflows · MCP · A2A · k3s · GitHub Actions
 
 ## Repo layout
 ```
@@ -23,14 +23,15 @@ Prerequisite: [Docker Desktop](https://www.docker.com/products/docker-desktop/).
 
 ```bash
 cp .env.example .env          # local settings (never commit .env)
-docker compose up --build     # Postgres + pgvector, MinIO, FastAPI
+docker compose up --build     # Postgres + pgvector, SeaweedFS, FastAPI
 ```
 
 | What | URL |
 |---|---|
 | API docs (Swagger) | http://localhost:8000/docs |
 | Health check | http://localhost:8000/health/ready |
-| MinIO console | http://localhost:9001 (user/password from `.env`) |
+| Storage admin UI (SeaweedFS) | http://localhost:23646 |
+| S3 API | http://localhost:8333 (keys from `.env`) |
 
 The backend applies database migrations automatically on start.
 
@@ -53,7 +54,7 @@ docker compose down -v                                  # stop and delete all lo
 ### Backend without Docker (faster for coding)
 
 ```bash
-docker compose up -d db minio           # only the dependencies
+docker compose up -d db storage         # only the dependencies
 cd backend
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt

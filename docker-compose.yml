@@ -17,22 +17,20 @@ services:
       timeout: 3s
       retries: 10
 
-  minio:
-    image: minio/minio:latest
-    command: server /data --console-address ":9001"
+  # S3-compatible file storage. "weed mini" runs SeaweedFS in one container
+  # and creates the bucket and credentials from the env vars below.
+  storage:
+    image: chrislusf/seaweedfs:latest
+    command: ["mini", "-dir=/data"]
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
+      S3_BUCKET: ${S3_BUCKET}
     ports:
-      - "9000:9000"   # S3 API
-      - "9001:9001"   # Web console
+      - "8333:8333"     # S3 API
+      - "23646:23646"   # Admin UI
     volumes:
-      - miniodata:/data
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
+      - storagedata:/data
 
   backend:
     build: ./backend
@@ -40,15 +38,15 @@ services:
     environment:
       # Inside Docker, services reach each other by service name.
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
-      MINIO_ENDPOINT: minio:9000
+      S3_ENDPOINT: http://storage:8333
     ports:
       - "8000:8000"
     depends_on:
       db:
         condition: service_healthy
-      minio:
-        condition: service_healthy
+      storage:
+        condition: service_started
 
 volumes:
   pgdata:
-  miniodata:
+  storagedata:

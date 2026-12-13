@@ -15,7 +15,7 @@ Out of scope: EMI or payment tracking, and bill payments (CRED already does this
 | Frontend | React (Vite) |
 | Backend | Python FastAPI |
 | Database | Postgres + pgvector |
-| File storage | MinIO |
+| File storage | S3-compatible API via boto3. Locally: SeaweedFS (`weed mini`). See note below. |
 | OCR | Tesseract |
 | Embeddings | Local free model (bge-small) |
 | Reasoning LLM | Claude Haiku 5.5 (primary), Ollama (fallback) |
@@ -24,6 +24,11 @@ Out of scope: EMI or payment tracking, and bill payments (CRED already does this
 | CI/CD | GitHub Actions (public repo, free runners) |
 | Hosting | k3s on Oracle Cloud Always Free |
 | Integration | MCP server + A2A agents |
+
+### Note: why SeaweedFS instead of MinIO (2026-12-13)
+MinIO removed its free images from Docker Hub and quay.io in 2026, so `minio/minio` can no longer be pulled.
+We replaced it with **SeaweedFS** (Apache 2.0, actively maintained, one container).
+The backend talks plain **S3 API through boto3**, so the storage provider can change (e.g. a cloud object store in production) with config only, no code changes.
 
 ## 3. Data model
 
@@ -57,7 +62,7 @@ Out of scope: EMI or payment tracking, and bill payments (CRED already does this
 - **Notifications**: bell icon and a list page
 
 ## 5. Upload and extraction flow
-1. The user uploads a bill or warranty document (PDF or image). The file goes to MinIO.
+1. The user uploads a bill or warranty document (PDF or image). The file goes to S3-compatible storage.
 2. Tesseract OCR runs, then the LLM extracts the fields.
 3. The backend checks which required fields are missing.
 4. **Conversational fill-in:** the LLM asks the user only for the missing fields, 1–2 at a time, with a maximum of about 5 questions.
