@@ -1,4 +1,6 @@
-# bill-doc-assistant
+# Memoory
+
+**Memory + ownership** · *Your purchases, always remembered.*
 
 Household product lifecycle tracker. Upload your bills and warranty cards. The app tracks warranty, guarantee and safe-usage lifespan, reminds you before anything expires, and answers questions from your documents (RAG).
 

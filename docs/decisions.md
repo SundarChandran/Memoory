@@ -4,6 +4,9 @@ Owner/Architect: Sundar · Last updated: 2026-12-13
 
 ## 1. Product
 
+**Name:** Memoory (Memory + ownership)  
+**Tagline:** *Your purchases, always remembered.*
+
 **Household Product Lifecycle Tracker.** Users upload bills and warranty documents. The app tracks each product's warranty, guarantee and safe-usage lifespan, warns before expiry, flags products that are past their safe lifespan, and answers questions from the stored documents.
 
 Out of scope: EMI or payment tracking, and bill payments (CRED already does this).
