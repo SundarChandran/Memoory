@@ -221,3 +221,21 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# --- Node / React (frontend) ---
+node_modules/
+dist/
+.vite/
+*.log
+npm-debug.log*
+
+# --- Secrets & local ---
+.env.*
+!.env.example
+*.pem
+kubeconfig*
+
+# --- Editors / OS ---
+.vscode/
+.idea/
+.DS_Store

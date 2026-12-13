@@ -1,0 +1,95 @@
+# Architecture Decisions
+
+Owner/Architect: Sundar · Last updated: 2026-12-13
+
+## 1. Product
+
+**Household Product Lifecycle Tracker.** Users upload bills and warranty documents. The app tracks each product's warranty, guarantee and safe-usage lifespan, warns before expiry, flags products that are past their safe lifespan, and answers questions from the stored documents.
+
+Out of scope: EMI or payment tracking, and bill payments (CRED already does this).
+
+## 2. Tech stack
+
+| Layer | Choice |
+|---|---|
+| Frontend | React (Vite) |
+| Backend | Python FastAPI |
+| Database | Postgres + pgvector |
+| File storage | MinIO |
+| OCR | Tesseract |
+| Embeddings | Local free model (bge-small) |
+| Reasoning LLM | Claude Haiku 5.5 (primary), Ollama (fallback) |
+| Auth | Google login (OAuth), one profile per Google account |
+| Workflow DSL | YAML rules run by a background worker |
+| CI/CD | GitHub Actions (public repo, free runners) |
+| Hosting | k3s on Oracle Cloud Always Free |
+| Integration | MCP server + A2A agents |
+
+## 3. Data model
+
+**Product → Documents (one-to-many).** A product can have a bill, a warranty card, an extended warranty and service reports.
+
+### Product fields
+- name, brand, model, serial_number, category
+- purchase_date, store (where purchased), invoice_number
+- cost, discount
+- warranty_years, guarantee_years
+  - Guarantee = replacement; Warranty = repair (as commonly used in India)
+- warranty_end_date, guarantee_end_date (computed)
+- lifespan_years (LLM-estimated by category, user can override)
+- service_center_contact
+- status, flags (see below)
+
+### Status (one at a time)
+- `active`: warranty or guarantee still valid
+- `warranty_expired`: shown on the Archive page
+- `replaced`: user clicked "Replaced"; hidden from the main views but still accessible
+
+### Flags (independent of status)
+- `lifespan_exceeded`: **danger** highlight. Shown even when the product is archived, because it is still in use past its safe lifespan.
+- `missing_fields`: the user skipped required details
+
+## 4. Pages
+- **Active**: products under warranty or guarantee
+- **Archive**: expired products (danger flags still visible)
+- **Replaced**: products the user marked as replaced
+- **Search / Ask**: keyword search plus natural-language Q&A (RAG) with citations, e.g. "Is my washing machine motor covered?"
+- **Notifications**: bell icon and a list page
+
+## 5. Upload and extraction flow
+1. The user uploads a bill or warranty document (PDF or image). The file goes to MinIO.
+2. Tesseract OCR runs, then the LLM extracts the fields.
+3. The backend checks which required fields are missing.
+4. **Conversational fill-in:** the LLM asks the user only for the missing fields, 1–2 at a time, with a maximum of about 5 questions.
+   - Answers are saved through a tool call (`update_product_field`), never as free text.
+   - The LLM may **suggest** a value but saves it only after the user confirms.
+   - The LLM never fills a field with a guess.
+   - A plain form is available as a fallback. Skipped fields are saved as unknown and flagged.
+5. The user reviews the extracted details and confirms. The product is saved.
+6. The document is chunked and embedded into pgvector for RAG.
+
+## 6. Agents (A2A)
+- **Extractor agent**: OCR output → structured fields, and asks the follow-up questions for missing ones.
+- **Advisor agent**: lifespan estimates, danger flags, and answers to coverage questions.
+
+## 7. MCP server tools
+- `search_products`: search the stored products and documents
+- `list_expiring`: products expiring within N days
+- `update_product_field`: set a confirmed field value
+
+## 8. Workflow worker and notifications
+- The worker runs daily and evaluates YAML rules, for example:
+  ```yaml
+  - name: warranty_expiring
+    when: warranty_end_date within 30 days
+    notify: in_app
+  ```
+- Notification events: **warranty expiring (30 days)**, **guarantee expiring (30 days)**, **lifespan exceeded**.
+- One notification per product per event (no daily duplicates).
+- Read/unread state and a dismiss action.
+- Channel: in-app only for the MVP. Email comes later.
+
+## 9. Principles
+- Sundar must be able to explain every component. Each one gets a short design note.
+- Synthetic test data only. Secrets never go in the repo.
+- The LLM suggests and the user confirms before anything is saved.

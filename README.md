@@ -1,2 +1,21 @@
 # bill-doc-assistant
-AI-powered personal assistant for bills, policies &amp; warranties: OCR + RAG Q&amp;A, smart due-date reminders via YAML workflows, MCP &amp; A2A agents. React · FastAPI · pgvector · Claude Haiku · k3s
+
+Household product lifecycle tracker. Upload your bills and warranty cards. The app tracks warranty, guarantee and safe-usage lifespan, reminds you before anything expires, and answers questions from your documents (RAG).
+
+**Stack:** React · FastAPI · Postgres + pgvector · MinIO · Tesseract · Claude Haiku 5.5 / Ollama · YAML workflows · MCP · A2A · k3s · GitHub Actions
+
+## Repo layout
+```
+frontend/          React + Vite UI
+backend/           FastAPI: API, extraction, RAG, agents
+worker/            YAML workflow engine + notifications
+mcp-server/        MCP tools
+deploy/            Dockerfiles, Helm charts, k3s manifests
+.github/workflows/ CI/CD
+docs/              Architecture and decisions
+```
+
+See [docs/decisions.md](docs/decisions.md) for the architecture decisions.
+
+## Status
+🚧 Early setup.
