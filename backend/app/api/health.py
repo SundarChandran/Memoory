@@ -12,13 +12,23 @@ router = APIRouter(tags=["health"])
 
 @router.get("/health")
 def health() -> dict:
-    """Liveness: the process is running."""
+    """Liveness check: the API process is running.
+
+    Kubernetes restarts the pod if this fails. It checks nothing external.
+    """
     return {"status": "ok"}
 
 
 @router.get("/health/ready")
 def ready(response: Response, db: Session = Depends(get_db)) -> dict:
-    """Readiness: dependencies are reachable. Returns 503 if any check fails."""
+    """Readiness check: Postgres (with pgvector) and file storage are reachable.
+
+    Kubernetes sends traffic only when this returns 200.
+
+    Returns:
+        `{"status": "ok" | "degraded", "checks": {...}}`, with HTTP 503 when
+        any check fails.
+    """
     checks: dict[str, str] = {}
 
     try:

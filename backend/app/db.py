@@ -11,11 +11,14 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False
 
 
 class Base(DeclarativeBase):
-    pass
+    """Parent class for all tables. Alembic reads `Base.metadata`."""
 
 
 def get_db() -> Iterator[Session]:
-    """FastAPI dependency: one session per request."""
+    """FastAPI dependency: open one database session per request.
+
+    The session is always closed when the request ends, even on errors.
+    """
     db = SessionLocal()
     try:
         yield db

@@ -3,6 +3,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    """App settings, read from environment variables or a `.env` file.
+
+    Each field maps to an upper-case env var, e.g. `s3_bucket` -> S3_BUCKET.
+    """
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str = "postgresql+psycopg://memoory:change-me-locally@localhost:5432/memoory"
@@ -13,6 +17,15 @@ class Settings(BaseSettings):
     s3_secret_key: str = "change-me-locally"
     s3_bucket: str = "documents"
     s3_region: str = "us-east-1"
+
+    # Auth: Google ID token in, our own session JWT (httpOnly cookie) out.
+    google_client_id: str = ""
+    jwt_secret: str = "change-me-locally-at-least-32-characters"  # set a long random value in production
+    session_ttl_minutes: int = 60 * 24 * 7
+    cookie_secure: bool = False  # True in production (HTTPS only)
+
+    # React dev server, allowed to call the API with cookies.
+    cors_origins: list[str] = ["http://localhost:5173"]
 
 
 settings = Settings()

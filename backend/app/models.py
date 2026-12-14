@@ -30,22 +30,30 @@ EMBEDDING_DIM = 384
 
 def _enum(e: type[enum.Enum], name: str) -> Enum:
     # Stored as VARCHAR + CHECK constraint: easier to change than native PG enums.
+    """Build a SQLAlchemy Enum column type stored as VARCHAR + CHECK.
+
+    We avoid native Postgres enums because adding a value later needs a
+    special migration; a CHECK constraint is easy to change.
+    """
     return Enum(e, name=name, native_enum=False, length=32,
                 values_callable=lambda x: [m.value for m in x])
 
 
 class ProductStatus(str, enum.Enum):
+    """Where a product appears. Only one status at a time."""
     active = "active"
     warranty_expired = "warranty_expired"
     replaced = "replaced"
 
 
 class LifespanSource(str, enum.Enum):
+    """Who set the lifespan: the LLM estimate or the user."""
     llm = "llm"     # estimated by the Advisor agent
     user = "user"   # set or overridden by the user
 
 
 class DocType(str, enum.Enum):
+    """What kind of document was uploaded."""
     bill = "bill"
     warranty_card = "warranty_card"
     extended_warranty = "extended_warranty"
@@ -54,6 +62,7 @@ class DocType(str, enum.Enum):
 
 
 class ExtractionStatus(str, enum.Enum):
+    """Progress of a document through OCR, extraction and user review."""
     uploaded = "uploaded"
     processing = "processing"
     review = "review"        # waiting for the user to confirm
@@ -62,17 +71,20 @@ class ExtractionStatus(str, enum.Enum):
 
 
 class EventType(str, enum.Enum):
+    """Notification types the worker can create."""
     warranty_expiring = "warranty_expiring"
     guarantee_expiring = "guarantee_expiring"
     lifespan_exceeded = "lifespan_exceeded"
 
 
 class TimestampMixin:
+    """Adds a `created_at` column, set by the database."""
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now())
 
 
 class User(TimestampMixin, Base):
+    """A person who logged in with Google. One profile per Google account."""
     __tablename__ = "users"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -81,10 +93,16 @@ class User(TimestampMixin, Base):
     name: Mapped[str | None] = mapped_column(String(255))
     avatar_url: Mapped[str | None] = mapped_column(Text)
 
-    products: Mapped[list["Product"]] = relationship(back_populates="user")
+    # passive_deletes: let Postgres ON DELETE CASCADE remove the rows.
+    products: Mapped[list["Product"]] = relationship(back_populates="user", passive_deletes=True)
 
 
 class Product(TimestampMixin, Base):
+    """A household item the user bought, with its coverage and lifecycle.
+
+    Derived fields (end dates, status, flags) are computed in
+    `app/products.py`, not set directly by the API.
+    """
     __tablename__ = "products"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -134,7 +152,8 @@ class Product(TimestampMixin, Base):
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
     user: Mapped[User] = relationship(back_populates="products")
-    documents: Mapped[list["Document"]] = relationship(back_populates="product")
+    documents: Mapped[list["Document"]] = relationship(
+        back_populates="product", passive_deletes=True)
 
 
 class Document(TimestampMixin, Base):
@@ -191,6 +210,7 @@ class DocumentChunk(TimestampMixin, Base):
 
 
 class Notification(TimestampMixin, Base):
+    """An in-app alert, e.g. "Fridge warranty ends in 30 days"."""
     __tablename__ = "notifications"
     __table_args__ = (
         # One notification per product per event per due date (no daily duplicates).
