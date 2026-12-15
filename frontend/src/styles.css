@@ -1,0 +1,73 @@
+/* Plain CSS on purpose: no UI library to learn for a small app. */
+:root {
+  --bg: #f7f7f5;
+  --card: #ffffff;
+  --text: #1f2328;
+  --muted: #6a737d;
+  --line: #e3e3e0;
+  --accent: #2f6f5e;
+  --warn-bg: #fff4d6;
+  --warn-text: #7a5200;
+  --error: #b42318;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+button {
+  font: inherit;
+  padding: 0.4rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  cursor: pointer;
+}
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button:disabled { opacity: 0.6; cursor: default; }
+
+.center { text-align: center; margin-top: 30vh; }
+.muted { color: var(--muted); }
+.error { color: var(--error); }
+.brand { font-weight: 700; letter-spacing: 0.02em; color: var(--accent); }
+
+.login {
+  display: flex; flex-direction: column; align-items: center; gap: 0.75rem;
+  margin-top: 20vh; padding: 0 1rem; text-align: center;
+}
+.login .brand { font-size: 2.5rem; margin: 0; }
+.tagline { margin: 0 0 1rem; color: var(--muted); }
+
+.header {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 0.75rem 1.5rem; background: var(--card); border-bottom: 1px solid var(--line);
+}
+.header .brand { font-size: 1.25rem; }
+.user { display: flex; align-items: center; gap: 0.75rem; }
+.avatar { width: 32px; height: 32px; border-radius: 50%; }
+
+.container { max-width: 960px; margin: 0 auto; padding: 1.5rem; }
+.toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; gap: 1rem; }
+.tabs { display: flex; gap: 0.25rem; }
+.tab.active { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+
+.product-list {
+  list-style: none; padding: 0; margin: 0;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1rem;
+}
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 1rem; }
+.card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.card h3 { margin: 0; font-size: 1.05rem; }
+.card p { margin: 0.25rem 0; }
+.badge { font-size: 0.75rem; padding: 0.1rem 0.5rem; border-radius: 999px; background: var(--line); }
+.badge.warn { background: var(--warn-bg); color: var(--warn-text); }
+.facts { display: grid; grid-template-columns: auto 1fr; gap: 0.2rem 0.75rem; margin: 0.75rem 0; font-size: 0.9rem; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; }
+.hint { font-size: 0.85rem; color: var(--warn-text); }
+
+.form { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0.75rem; margin-bottom: 1rem; }
+.form label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.9rem; }
+.form input { font: inherit; padding: 0.4rem; border: 1px solid var(--line); border-radius: 6px; }
+.form button { align-self: end; }

@@ -1,0 +1,30 @@
+import { describe, expect, it } from "vitest";
+
+import { cleanFields } from "../components/AddProductForm.jsx";
+import { daysUntil, formatDate } from "../components/ProductCard.jsx";
+
+describe("daysUntil", () => {
+  const today = new Date(2026, 11, 15); // 15 Dec 2026, local time
+
+  it("counts whole days ahead, behind and today", () => {
+    expect(daysUntil("2026-12-15", today)).toBe(0);
+    expect(daysUntil("2027-01-14", today)).toBe(30);
+    expect(daysUntil("2026-12-14", today)).toBe(-1);
+  });
+});
+
+describe("formatDate", () => {
+  it("shows a dash for unknown dates", () => {
+    expect(formatDate(null)).toBe("—");
+  });
+
+  it("formats an ISO date without shifting the day", () => {
+    expect(formatDate("2027-01-31")).toContain("31");
+  });
+});
+
+describe("cleanFields", () => {
+  it("drops empty and blank values and trims the rest", () => {
+    expect(cleanFields({ name: " TV ", store: "", cost: "  " })).toEqual({ name: "TV" });
+  });
+});

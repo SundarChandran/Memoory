@@ -47,6 +47,17 @@ services:
       storage:
         condition: service_started
 
+  frontend:
+    build: ./frontend
+    environment:
+      # Vite exposes only VITE_* variables to the browser code.
+      VITE_API_URL: http://localhost:8000   # the browser calls the API, so use the laptop's address
+      VITE_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
+    ports:
+      - "5173:5173"
+    depends_on:
+      - backend
+
 volumes:
   pgdata:
   storagedata:
