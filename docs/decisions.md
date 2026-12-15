@@ -41,6 +41,13 @@ Why not the full OAuth redirect flow: we only need identity, not access to Googl
 - A lifespan entered by the user sets `lifespan_source = user` and wins over the LLM estimate.
 - Rules live in `backend/app/products.py`; they run on every create/update, and the worker will run them daily.
 
+### Note: frontend (2026-12-15)
+- React + Vite, plain CSS, no UI library and no router yet (one screen with tabs). Add React Router when a second page exists.
+- Google button via `@react-oauth/google` (thin wrapper over Google Identity Services).
+- All API calls go through `frontend/src/api.js` with `credentials: "include"`, so the browser sends the httpOnly cookie. Ports 5173 and 8000 on `localhost` are the same *site*, so `SameSite=Lax` still allows it.
+- Tests: Vitest + Testing Library with `fetch` and the Google button mocked; no network needed.
+- Dev image runs the Vite dev server; the production image (static build on nginx) comes with deployment.
+
 ### Note: why SeaweedFS instead of MinIO (2026-12-13)
 MinIO removed its free images from Docker Hub and quay.io in 2026, so `minio/minio` can no longer be pulled.
 We replaced it with **SeaweedFS** (Apache 2.0, actively maintained, one container).

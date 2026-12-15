@@ -23,11 +23,12 @@ Prerequisite: [Docker Desktop](https://www.docker.com/products/docker-desktop/).
 
 ```bash
 cp .env.example .env          # local settings (never commit .env)
-docker compose up --build     # Postgres + pgvector, SeaweedFS, FastAPI
+docker compose up --build     # Postgres + pgvector, SeaweedFS, FastAPI, React
 ```
 
 | What | URL |
 |---|---|
+| **App (React)** | http://localhost:5173 |
 | API docs (Swagger) | http://localhost:8000/docs |
 | Health check | http://localhost:8000/health/ready |
 | Storage admin UI (SeaweedFS) | http://localhost:23646 |
@@ -50,11 +51,11 @@ The backend applies database migrations automatically on start.
 | PATCH | `/products/{id}` | Update only the fields sent |
 | POST | `/products/{id}/replace` | Mark as replaced |
 
-**Live reload:** `docker-compose.override.yml` mounts `backend/` into the container, so saving a Python file restarts the API by itself. No rebuild needed.
-Rebuild only when you change `requirements.txt` or the `Dockerfile`:
+**Live reload:** `docker-compose.override.yml` mounts `backend/` and `frontend/` into their containers, so saving a file updates the API or the page by itself. No rebuild needed.
+Rebuild only when you change `requirements.txt`, `package.json` or a `Dockerfile`:
 
 ```bash
-docker compose up --build backend
+docker compose up --build backend     # or: frontend
 ```
 
 Useful commands:
@@ -79,5 +80,14 @@ uvicorn app.main:app --reload
 pytest
 ```
 
+### Frontend without Docker
+
+```bash
+cd frontend
+npm install
+npm run dev        # http://localhost:5173 (reads VITE_GOOGLE_CLIENT_ID from frontend/.env)
+npm test
+```
+
 ## Status
-🚧 Backend: login and Products API done. Next: upload + OCR + extraction.
+🚧 Login, Products API and a basic UI (Active / Archive / Replaced, add product, mark replaced) done. Next: upload + OCR + extraction.
