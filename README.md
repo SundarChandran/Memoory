@@ -116,9 +116,13 @@ npm test
 |---|---|
 | Backend | `ruff` lint, migrations up, models match migrations (`alembic check`), all tests against a real Postgres + pgvector (DB tests must run, never skip), migrations down and up again |
 | Frontend | `npm ci`, tests, production build |
-| Docker | both images build (layer cache between runs) |
+| Docker | both production images build and pass a smoke test (backend: imports, Tesseract, embedding model works offline; frontend: nginx serves the app, `config.js`, headers, rejects a bad setting) |
 
 CI never calls the Anthropic API (tests mock the LLM) and never downloads the embedding model in tests.
+
+**Images:** after CI passes on `main`, `.github/workflows/publish.yml` pushes multi-arch (amd64 + arm64) images to GitHub Container Registry: `ghcr.io/sundarchandran/memoory-backend` and `memoory-frontend`, tagged with the commit SHA and `latest`. Each architecture is built natively on its own GitHub runner.
+
+**Production frontend image:** nginx (unprivileged, port 8080) serves the built app and forwards `/api/*` to the backend, so the browser talks to one origin (no CORS). Settings come from environment variables at container start (`BACKEND_URL`, `API_URL`, `GOOGLE_CLIENT_ID`), so one image fits every environment. `docker compose` keeps using the `dev` target (Vite with live reload).
 
 **Block merging until CI is green:** GitHub → Settings → Branches → Add branch ruleset (or classic rule) for `main` → *Require status checks to pass* → select the three jobs → Save.
 

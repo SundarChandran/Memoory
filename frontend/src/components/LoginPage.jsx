@@ -2,6 +2,7 @@ import { useState } from "react";
 import { GoogleLogin } from "@react-oauth/google";
 
 import { loginWithGoogle } from "../api.js";
+import { config } from "../config.js";
 
 /**
  * Sign-in screen with Google's official button.
@@ -32,7 +33,7 @@ export default function LoginPage({ onLogin, initialError = null }) {
     <main className="login">
       <h1 className="brand">Memoory</h1>
       <p className="tagline">Your purchases, always remembered.</p>
-      {import.meta.env.VITE_GOOGLE_CLIENT_ID ? (
+      {config.googleClientId ? (
         <GoogleLogin
           onSuccess={handleSuccess}
           onError={() => setError("Google sign-in was cancelled or failed.")}

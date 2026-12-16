@@ -4,10 +4,11 @@ import { createRoot } from "react-dom/client";
 import { GoogleOAuthProvider } from "@react-oauth/google";
 
 import App from "./App.jsx";
+import { config } from "./config.js";
 import "./styles.css";
 
-// Public value (it is visible in the browser anyway), but it still lives in .env, not in code.
-const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID ?? "";
+// Public value (it is visible in the browser anyway), but it's configuration, not code.
+const googleClientId = config.googleClientId;
 
 createRoot(document.getElementById("root")).render(
   <StrictMode>
