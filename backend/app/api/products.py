@@ -11,6 +11,7 @@ from app.db import get_db
 from app.duplicates import reject_duplicates
 from app.models import Product, ProductStatus, User
 from app.products import apply_fields, refresh_derived
+from app.rag import index_documents_safely
 from app.schemas import ProductCreate, ProductOut, ProductUpdate
 
 router = APIRouter(prefix="/products", tags=["products"])
@@ -100,6 +101,9 @@ def update_product(product_id: uuid.UUID, body: ProductUpdate,
     apply_fields(product, fields)
     refresh_derived(product)
     db.commit()
+    if {"name", "brand"} & fields.keys():
+        # Chunk headers name the product, so rebuild them after a rename.
+        index_documents_safely(db, product.documents, product)
     db.refresh(product)
     return product
 

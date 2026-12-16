@@ -86,3 +86,17 @@ button:disabled, .button.disabled { opacity: 0.6; cursor: default; }
 .suggestions { border: 1px solid #c98a00; background: #fffaf0; border-radius: 6px; padding: 0.5rem 0.75rem; margin: 0.5rem 0; font-size: 0.9rem; }
 .suggestions p, .suggestions ul { margin: 0 0 0.5rem; }
 .suggestions button { margin-right: 0.5rem; }
+
+/* Ask */
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.ask { margin-bottom: 1rem; }
+.ask-form { display: flex; gap: 0.5rem; }
+.ask-form input { flex: 1; font: inherit; padding: 0.5rem; border: 1px solid var(--line); border-radius: 6px; }
+.answer { margin-top: 0.75rem; }
+.answer > p { margin: 0 0 0.5rem; line-height: 1.5; }
+.cite { display: inline-block; font-size: 0.7rem; font-weight: 600; padding: 0 0.3rem; margin: 0 0.1rem;
+  border-radius: 4px; background: #e6f0ed; color: var(--accent); text-decoration: none; vertical-align: super; }
+.sources { list-style: none; padding: 0; margin: 0; font-size: 0.85rem; border-top: 1px solid var(--line); }
+.sources li { padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
+.sources a { color: var(--accent); }
+.snippet { margin: 0.25rem 0 0; color: var(--muted); white-space: pre-line; }

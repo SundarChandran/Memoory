@@ -29,6 +29,12 @@ class Settings(BaseSettings):
     llm_model: str = "claude-haiku-5-5"
     llm_timeout_seconds: float = 30
 
+    # RAG: local embedding model (ONNX via fastembed, runs on CPU, no API cost).
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+    model_cache_dir: str | None = None   # Docker sets /opt/models (model baked into the image)
+    embedding_warmup: bool = True        # load the model in the background at startup
+    rag_top_k: int = 6                   # document chunks sent to the LLM per question
+
     # Uploads: largest bill file we accept.
     max_upload_mb: int = 10
 

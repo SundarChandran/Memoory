@@ -1,4 +1,5 @@
 """Documents API tests (needs Postgres). Storage, OCR and the LLM are mocked."""
+import uuid
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -142,6 +143,16 @@ def test_confirm_creates_the_product_with_all_its_documents(make_user, s3, pipel
 
     listed = client.get("/products").json()[0]
     assert len(listed["documents"]) == 2
+
+    # Saved documents are indexed for Ask right away.
+    from sqlalchemy import func, select
+
+    from app.db import SessionLocal
+    from app.models import DocumentChunk
+    with SessionLocal() as db:
+        ids = [uuid.UUID(d["id"]) for d in product["documents"]]
+        chunks = db.scalar(select(func.count()).where(DocumentChunk.document_id.in_(ids)))
+    assert chunks == 2
 
     again = confirm(client, body)
     assert again.status_code == 409

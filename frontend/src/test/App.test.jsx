@@ -237,6 +237,40 @@ describe("App", () => {
     await userEvent.click(screen.getByText("Apply"));
     expect(await waitForBody(fetchMock, "/products/p1", "PATCH")).toEqual({ guarantee_years: "1" });
   });
+
+  it("asks a question and shows the answer with linked sources", async () => {
+    const fetchMock = mockBackend({
+      "GET /auth/me": [200, USER],
+      "GET /products?status=active": [200, []],
+      "POST /ask": [200, {
+        answer: "Yes, the motor is covered for 10 years [S1].", found: true,
+        sources: [{ id: "S1", kind: "document", product_id: "p1", product_name: "LG Washer",
+          document_id: "d2", filename: "slip.png", snippet: "Inverter motor covered for 10 years" }],
+      }],
+    });
+    render(<App />);
+    await userEvent.type(await screen.findByLabelText("Ask about your purchases"), "Is the motor covered?");
+    await userEvent.click(screen.getByRole("button", { name: "Ask" }));
+
+    expect(await screen.findByText(/the motor is covered for 10 years/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "slip.png" }))
+      .toHaveAttribute("href", "http://localhost:8000/documents/d2/file");
+    expect(screen.getByText("Inverter motor covered for 10 years")).toBeInTheDocument();
+    expect(await waitForBody(fetchMock, "/ask")).toEqual({ question: "Is the motor covered?" });
+  });
+
+  it("shows a not-found answer without sources", async () => {
+    mockBackend({
+      "GET /auth/me": [200, USER],
+      "GET /products?status=active": [200, []],
+      "POST /ask": [200, { answer: "I couldn't find anything about that in your documents yet.", found: false, sources: [] }],
+    });
+    render(<App />);
+    await userEvent.type(await screen.findByLabelText("Ask about your purchases"), "Sofa bill?");
+    await userEvent.click(screen.getByRole("button", { name: "Ask" }));
+    expect(await screen.findByText(/couldn't find anything/)).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Sources" })).not.toBeInTheDocument();
+  });
 });
 
 /**

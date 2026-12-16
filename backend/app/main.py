@@ -1,12 +1,14 @@
 """Memoory API entry point."""
 import logging
+import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import auth, documents, health, products
+from app.api import ask, auth, documents, health, products
 from app.config import settings
+from app.embeddings import warm_up
 from app.storage import ensure_bucket, get_s3
 
 log = logging.getLogger("memoory")
@@ -18,11 +20,14 @@ async def lifespan(_: FastAPI):
 
     On start we make sure the storage bucket exists. If storage is down we
     only log a warning, so the API still starts and /health/ready reports it.
+    The embedding model loads in a background thread, so startup isn't slowed.
     """
     try:
         ensure_bucket(get_s3())
     except Exception as exc:  # noqa: BLE001 - don't block startup; /health/ready reports it
         log.warning("Storage not ready at startup: %s", exc)
+    if settings.embedding_warmup:
+        threading.Thread(target=warm_up, name="embedding-warmup", daemon=True).start()
     yield
 
 
@@ -44,3 +49,4 @@ app.include_router(auth.router)
 app.include_router(products.router)
 app.include_router(documents.router)
 app.include_router(documents.product_router)
+app.include_router(ask.router)

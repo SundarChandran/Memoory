@@ -204,3 +204,16 @@ export function attachDocuments(productId, files) {
 export function documentFileUrl(documentId) {
   return `${API_URL}/documents/${documentId}/file`;
 }
+
+/**
+ * Asks a question about the user's purchases. The backend searches only this
+ * user's documents and answers from them, with [S1]-style citations.
+ *
+ * @param {string} question
+ * @returns {Promise<{answer: string, found: boolean, sources: {id: string, kind: "document"|"product",
+ *   product_id: string|null, product_name: string|null, document_id: string|null,
+ *   filename: string|null, snippet: string}[]}>}
+ */
+export function askQuestion(question) {
+  return apiFetch("/ask", { method: "POST", json: { question } });
+}

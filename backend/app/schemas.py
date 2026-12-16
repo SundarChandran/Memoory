@@ -140,3 +140,28 @@ class AttachOut(BaseModel):
     documents: list[DocumentOut]
     suggestions: dict
     error: str | None
+
+
+class AskIn(BaseModel):
+    """Body of POST /ask. Leading/trailing spaces are removed before the length check."""
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    question: str = Field(min_length=3, max_length=500)
+
+
+class SourceOut(BaseModel):
+    """A source the answer cites: a piece of a document, or a product's facts."""
+    id: str                          # "S1", matches the [S1] marker in the answer
+    kind: str                        # "document" or "product"
+    product_id: uuid.UUID | None
+    product_name: str | None
+    document_id: uuid.UUID | None    # set for kind "document": link to the file
+    filename: str | None
+    snippet: str                     # short text to show under the answer
+
+
+class AskOut(BaseModel):
+    """Answer from POST /ask. `found` is false when the documents don't say."""
+    answer: str
+    found: bool
+    sources: list[SourceOut]

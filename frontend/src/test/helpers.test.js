@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { splitCitations } from "../components/AskBox.jsx";
 import { cleanFields, hiddenFields } from "../components/ProductForm.jsx";
 import { daysUntil, formatDate } from "../components/ProductCard.jsx";
 
@@ -33,5 +34,12 @@ describe("hiddenFields", () => {
   it("keeps extracted values that have no input in the form", () => {
     expect(hiddenFields({ name: "TV", serial_number: "SN1", discount: "500" }))
       .toEqual({ serial_number: "SN1", discount: "500" });
+  });
+});
+
+describe("splitCitations", () => {
+  it("turns [S1] markers into citation parts", () => {
+    expect(splitCitations("Covered [S1] until 2028 [S2].")).toEqual(
+      ["Covered ", { cite: "S1" }, " until 2028 ", { cite: "S2" }, "."]);
   });
 });
