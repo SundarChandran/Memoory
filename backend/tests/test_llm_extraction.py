@@ -96,3 +96,15 @@ def test_questions_fall_back_to_defaults_for_blank_or_long_text():
                                                "warranty_years"]
     assert questions[0]["question"] == DEFAULT_QUESTIONS["name"]
     assert questions[3]["question"] == DEFAULT_QUESTIONS["cost"]
+
+
+def test_no_cover_question_when_the_bill_has_a_guarantee():
+    fields = {"name": "Mixer", "store": "Vasanth & Co", "cost": "3500",
+              "purchase_date": "2026-10-01", "guarantee_years": "1"}
+    assert build_questions(fields, {"warranty_years": "Warranty?"}) == []
+
+
+def test_cover_question_mentions_warranty_or_guarantee_by_default():
+    question = build_questions({"name": "TV"}, {})[-1]
+    assert question["field"] == "warranty_years"
+    assert "warranty or a guarantee" in question["question"]

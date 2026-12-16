@@ -46,6 +46,9 @@ export default function ProductForm({ onSave, onSaved, initial = {}, questions =
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const questionFor = Object.fromEntries(questions.map((q) => [q.field, q.question]));
+  // The cover question is about warranty OR guarantee, so highlight both inputs.
+  const highlighted = new Set(Object.keys(questionFor));
+  if (highlighted.has("warranty_years")) highlighted.add("guarantee_years");
 
   /**
    * Reads the form, saves it and reports the saved product.
@@ -71,7 +74,7 @@ export default function ProductForm({ onSave, onSaved, initial = {}, questions =
       {FIELDS.map(({ name, label: fieldLabel, ...input }) => {
         const question = questionFor[name];
         return (
-          <div key={name} className={question ? "field needs-answer" : "field"}>
+          <div key={name} className={highlighted.has(name) ? "field needs-answer" : "field"}>
             <label htmlFor={`${id}-${name}`}>{fieldLabel}</label>
             {question && <p id={`${id}-${name}-q`} className="question">{question}</p>}
             <input

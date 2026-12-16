@@ -10,7 +10,32 @@ from decimal import Decimal
 from app.models import LifespanSource, Product, ProductStatus
 
 # Details the LLM asks the user for when the bill doesn't have them.
+# "warranty_years" here means *cover*: Indian products come with a warranty,
+# a guarantee, or both, so it counts as missing only when both are empty.
 REQUIRED_FIELDS = ("purchase_date", "store", "cost", "warranty_years")
+COVER_FIELDS = ("warranty_years", "guarantee_years")
+
+
+def find_missing(values: dict) -> list[str]:
+    """List which REQUIRED_FIELDS have no value.
+
+    Cover rule: "warranty_years" is missing only if neither warranty nor
+    guarantee is known. A product with just a guarantee is complete.
+    (0 is a valid answer: "no warranty".)
+
+    Args:
+        values: Field name -> value. Absent keys and None count as empty.
+
+    Returns:
+        Missing field names, in REQUIRED_FIELDS order.
+    """
+    def empty(name: str) -> bool:
+        return values.get(name) is None
+
+    return [
+        name for name in REQUIRED_FIELDS
+        if (all(empty(c) for c in COVER_FIELDS) if name == "warranty_years" else empty(name))
+    ]
 
 
 def add_years(start: date, years: Decimal | None) -> date | None:
@@ -44,7 +69,8 @@ def refresh_derived(product: Product, today: date | None = None) -> None:
       have ended; unknown dates stay `active`.
     - `replaced` is the user's choice and is never changed here.
     - `lifespan_exceeded` = past purchase date + lifespan years.
-    - `missing_fields` = which REQUIRED_FIELDS are empty.
+    - `missing_fields` = which REQUIRED_FIELDS are empty (warranty OR
+      guarantee is enough for cover, see `find_missing`).
 
     Args:
         product: The product to update (not saved; the caller commits).
@@ -63,7 +89,8 @@ def refresh_derived(product: Product, today: date | None = None) -> None:
     # Danger flag: independent of status, still shown in Archive.
     p.lifespan_exceeded = bool(lifespan_end and lifespan_end < today)
 
-    p.missing_fields = [f for f in REQUIRED_FIELDS if getattr(p, f) is None]
+    p.missing_fields = find_missing(
+        {name: getattr(p, name) for name in (*REQUIRED_FIELDS, *COVER_FIELDS)})
 
     # "Replaced" is the user's decision; never undo it automatically.
     if p.status == ProductStatus.replaced:

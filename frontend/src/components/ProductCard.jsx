@@ -3,7 +3,7 @@ const FIELD_LABELS = {
   purchase_date: "purchase date",
   store: "store",
   cost: "cost",
-  warranty_years: "warranty",
+  warranty_years: "warranty or guarantee", // either one is enough
 };
 
 /**

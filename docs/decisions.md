@@ -54,6 +54,7 @@ Why not the full OAuth redirect flow: we only need identity, not access to Googl
 - LLM Gateway (`app/llm.py`): Claude Haiku with a forced tool call (`save_bill_details`), so the answer is always JSON. The bill text is wrapped in `<bill_text>` and the prompt says it is data, not instructions (prompt-injection guard).
 - Every LLM value is validated with the same Pydantic rules as user input. A bad value is dropped, not saved, and becomes a question.
 - The backend decides *which* fields are missing; the LLM only writes the question text (with a default if its text is unusable).
+- Cover rule: Indian products have a warranty, a guarantee, or both. Cover counts as missing only when **both** are empty, so a guarantee-only bill gets no warranty question. 0 years is a valid answer ("no cover").
 - Questions appear on the review form for now. The chat-style fill-in (section 5, step 4) comes with the Extractor agent and MCP tools.
 - Nothing becomes a product until the user presses Save (`POST /documents/{id}/confirm`). A failed read still lets the user fill the form by hand.
 - The bill text is never logged.

@@ -31,11 +31,13 @@ Rules:
 - Dates: YYYY-MM-DD. Indian bills usually write day first (02/11/2026 = 2 November 2026).
 - cost: the final amount paid for this product, as a number without currency symbols or commas.
 - warranty_years / guarantee_years: only if the bill states them. 6 months = 0.5.
+  Warranty = free repair, guarantee = replacement. Indian products often have only one of them.
 - currency: a 3-letter code, INR unless the bill shows another currency.
-- questions: for each of name, purchase_date, store, cost, warranty_years that you set to null,
-  write one short, friendly question asking the user for it (for example
-  "How many years of warranty did the TV come with?"). Use the product name in the
-  question when you know it."""
+- questions: for each of name, purchase_date, store, cost that you set to null, write one
+  short, friendly question asking the user for it. Use the product name when you know it.
+  Only if BOTH warranty_years and guarantee_years are null, add a "warranty_years" question
+  that asks about warranty or guarantee (for example "Did the TV come with a warranty or a
+  guarantee? For how many years?")."""
 
 _NULLABLE_STRING = {"type": ["string", "null"]}
 _NULLABLE_NUMBER = {"type": ["number", "null"]}

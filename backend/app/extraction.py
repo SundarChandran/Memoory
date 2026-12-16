@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.llm import LLMError, extract_bill
 from app.models import Document, ExtractionStatus
 from app.ocr import OcrError, extract_text
-from app.products import REQUIRED_FIELDS
+from app.products import REQUIRED_FIELDS, find_missing
 
 log = logging.getLogger("memoory.extraction")
 
@@ -23,7 +23,7 @@ DEFAULT_QUESTIONS = {
     "purchase_date": "When did you buy it?",
     "store": "Which shop or website did you buy it from?",
     "cost": "How much did it cost (in ₹)?",
-    "warranty_years": "How many years of warranty does it have?",
+    "warranty_years": "Does it have a warranty or a guarantee? For how many years?",
 }
 MAX_QUESTION_CHARS = 200
 
@@ -33,7 +33,8 @@ def build_questions(fields: dict, llm_questions: dict[str, str]) -> list[dict]:
 
     We decide *which* fields to ask about (from validated data), and use the
     LLM only for the wording. If its question is empty or too long, we use our
-    default text.
+    default text. The cover question is asked only when the bill shows
+    neither a warranty nor a guarantee.
 
     Args:
         fields: Validated fields from the bill.
@@ -42,9 +43,10 @@ def build_questions(fields: dict, llm_questions: dict[str, str]) -> list[dict]:
     Returns:
         [{"field": "warranty_years", "question": "..."}, ...] in QUESTION_FIELDS order.
     """
+    missing = ({"name"} - fields.keys()) | set(find_missing(fields))
     questions = []
     for name in QUESTION_FIELDS:
-        if name in fields:
+        if name not in missing:
             continue
         text = (llm_questions.get(name) or "").strip()
         if not 0 < len(text) <= MAX_QUESTION_CHARS:

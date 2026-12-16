@@ -53,3 +53,15 @@ def test_missing_fields_listed():
     refresh_derived(p, TODAY)
     assert p.missing_fields == ["purchase_date", "cost", "warranty_years"]
     assert p.status == ProductStatus.active  # unknown dates -> not expired
+
+
+def test_guarantee_alone_counts_as_cover():
+    p = make(guarantee_years=Decimal(1))
+    refresh_derived(p, TODAY)
+    assert "warranty_years" not in p.missing_fields
+
+
+def test_zero_warranty_means_no_cover_but_not_missing():
+    p = make(warranty_years=Decimal(0))
+    refresh_derived(p, TODAY)
+    assert "warranty_years" not in p.missing_fields
