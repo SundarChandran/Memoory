@@ -48,6 +48,29 @@ export function formatDate(isoDate) {
 }
 
 /**
+ * True while the product's guarantee (replacement cover) is still running.
+ * Replaced products don't show it: their guarantee no longer matters.
+ *
+ * @param {{guarantee_end_date: string|null, status: string}} product
+ * @param {Date} [today]
+ */
+export function guaranteeActive(product, today = new Date()) {
+  const end = product.guarantee_end_date;
+  return Boolean(end) && product.status !== "replaced" && daysUntil(end, today) >= 0;
+}
+
+/** Green check-circle icon, drawn inline so it needs no image file. */
+function CheckIcon() {
+  return (
+    <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+      <circle cx="10" cy="10" r="10" fill="currentColor" />
+      <path d="M5.5 10.5l3 3 6-6.5" fill="none" stroke="#fff" strokeWidth="2.2"
+        strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/**
  * One product in the list: name, cover dates, warnings, its documents, and actions.
  *
  * "Add document" uploads a file found later (e.g. a guarantee slip). Values on it
@@ -114,6 +137,16 @@ export default function ProductCard({ product, onReplace, onChanged }) {
 
   return (
     <li className="card">
+      {guaranteeActive(product) && (
+        <span
+          className="guarantee-tick"
+          role="img"
+          aria-label={`Guarantee active until ${formatDate(product.guarantee_end_date)}`}
+          title={`Guarantee active until ${formatDate(product.guarantee_end_date)}`}
+        >
+          <CheckIcon /> Guarantee
+        </span>
+      )}
       <div className="card-head">
         <h3>{product.name}</h3>
         {expiringSoon && <span className="badge warn">Warranty ends in {days} days</span>}
