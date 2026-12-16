@@ -241,3 +241,29 @@ export function addCover(productId, cover) {
 export function deleteCover(productId, coverId) {
   return apiFetch(`/products/${productId}/covers/${coverId}`, { method: "DELETE" });
 }
+
+/**
+ * The user's notifications (not dismissed): unread first, then newest.
+ * Created daily by the backend worker from the YAML rules.
+ *
+ * @returns {Promise<{id: string, rule: string, message: string, due_date: string,
+ *   is_read: boolean, product_id: string, product_name: string}[]>}
+ */
+export function listNotifications() {
+  return apiFetch("/notifications");
+}
+
+/** @param {string} id Marks one notification as read. */
+export function markNotificationRead(id) {
+  return apiFetch(`/notifications/${id}/read`, { method: "POST" });
+}
+
+/** Marks all of the user's notifications as read. */
+export function markAllNotificationsRead() {
+  return apiFetch("/notifications/read-all", { method: "POST" });
+}
+
+/** @param {string} id Hides one notification for good (the worker won't recreate it). */
+export function dismissNotification(id) {
+  return apiFetch(`/notifications/${id}/dismiss`, { method: "POST" });
+}

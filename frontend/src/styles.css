@@ -129,3 +129,21 @@ button.link { border: none; background: none; padding: 0.25rem 0; color: var(--a
 .key-date.ok { color: #1e8e3e; }
 .key-date.expired { color: var(--error); }
 .covers summary { cursor: pointer; color: var(--accent); font-size: 0.85rem; padding: 0.25rem 0; }
+
+/* Notification bell */
+.bell { position: relative; }
+.bell-button { position: relative; border: none; background: none; padding: 0.35rem; color: var(--text, #222); }
+.bell-count { position: absolute; top: -2px; right: -4px; min-width: 18px; height: 18px; padding: 0 4px;
+  border-radius: 999px; background: var(--error); color: #fff; font-size: 0.7rem; font-weight: 700;
+  line-height: 18px; text-align: center; }
+.bell-panel { position: absolute; right: 0; top: calc(100% + 6px); z-index: 10; width: min(380px, 90vw);
+  max-height: 70vh; overflow: auto; background: var(--card); border: 1px solid var(--line);
+  border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12); padding: 0.75rem; }
+.bell-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; }
+.bell-panel ul { list-style: none; margin: 0; padding: 0; }
+.bell-panel li { display: flex; gap: 0.25rem; align-items: flex-start; border-top: 1px solid var(--line); }
+.bell-panel li.unread { background: #f3f8f6; }
+.bell-item { flex: 1; display: flex; flex-direction: column; gap: 0.2rem; text-align: left; border: none;
+  background: none; padding: 0.5rem 0.25rem; font-size: 0.85rem; }
+.bell-panel li.unread .bell-item > span:first-child { font-weight: 600; }
+.bell-item .muted { font-size: 0.75rem; }

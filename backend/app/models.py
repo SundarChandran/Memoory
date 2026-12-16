@@ -83,13 +83,6 @@ class CoverKind(str, enum.Enum):
     amc = "amc"                              # annual maintenance contract (e.g. AC service)
 
 
-class EventType(str, enum.Enum):
-    """Notification types the worker can create."""
-    warranty_expiring = "warranty_expiring"
-    guarantee_expiring = "guarantee_expiring"
-    lifespan_exceeded = "lifespan_exceeded"
-
-
 class TimestampMixin:
     """Adds a `created_at` column, set by the database."""
     created_at: Mapped[datetime] = mapped_column(
@@ -292,13 +285,16 @@ class DocumentChunk(TimestampMixin, Base):
 
 
 class Notification(TimestampMixin, Base):
-    """An in-app alert, e.g. "Fridge warranty ends in 30 days"."""
+    """An in-app alert, e.g. "Car insurance for Swift VXi ends on 24 Dec 2026".
+
+    Created by the worker from the YAML rules (backend/rules/notifications.yaml).
+    `dedupe_key` = rule + what it's about + due date, unique per user, so the
+    daily run never creates the same alert twice, and a dismissed alert stays
+    gone. A renewal has a new due date, so it can notify again next year.
+    """
     __tablename__ = "notifications"
     __table_args__ = (
-        # One notification per product per event per due date (no daily duplicates).
-        # due_date is part of the key so an extended warranty can notify again.
-        UniqueConstraint("product_id", "event_type", "due_date",
-                         name="uq_notifications_product_event_due"),
+        UniqueConstraint("user_id", "dedupe_key", name="uq_notifications_user_key"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -306,8 +302,14 @@ class Notification(TimestampMixin, Base):
         ForeignKey("users.id", ondelete="CASCADE"), index=True)
     product_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("products.id", ondelete="CASCADE"), index=True)
-    event_type: Mapped[EventType] = mapped_column(_enum(EventType, "event_type"))
+    # Set for cover rules (e.g. insurance ending); empty for product rules (lifespan).
+    cover_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("covers.id", ondelete="CASCADE"), index=True)
+    rule: Mapped[str] = mapped_column(String(64))          # rule name from the YAML file
+    dedupe_key: Mapped[str] = mapped_column(String(255))
     message: Mapped[str] = mapped_column(Text)
     due_date: Mapped[date] = mapped_column(Date)
     is_read: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     dismissed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    product: Mapped[Product] = relationship()

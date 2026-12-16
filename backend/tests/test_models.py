@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.db import engine
 from app.models import (
-    EMBEDDING_DIM, Document, DocumentChunk, EventType, Notification, Product,
+    EMBEDDING_DIM, Document, DocumentChunk, Notification, Product,
     ProductStatus, User,
 )
 
@@ -105,8 +105,8 @@ def test_notification_dedupe(db):
     db.flush()
 
     def note():
-        return Notification(user_id=u.id, product_id=p.id,
-                            event_type=EventType.warranty_expiring,
+        return Notification(user_id=u.id, product_id=p.id, rule="cover_ending",
+                            dedupe_key=f"cover_ending:{p.id}:2027-01-01",
                             message="Warranty ends soon", due_date=date(2027, 1, 1))
 
     db.add(note())

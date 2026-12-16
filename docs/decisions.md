@@ -148,16 +148,30 @@ The backend talks plain **S3 API through boto3**, so the storage provider can ch
 - `update_product_field`: set a confirmed field value
 
 ## 8. Workflow worker and notifications
-- The worker runs daily and evaluates YAML rules, for example:
+- The worker (`python -m app.worker`, its own Compose service) runs once at start, then daily at 08:00 IST. Each run:
+  1. refreshes every product (`refresh_derived`), so statuses move to Archive on their own;
+  2. evaluates the rules in `backend/rules/notifications.yaml`;
+  3. saves new notifications (`ON CONFLICT DO NOTHING` on user + dedupe key).
+- Rules (YAML DSL), for example:
   ```yaml
-  - name: warranty_expiring
-    when: warranty_end_date within 30 days
-    notify: in_app
+  - name: insurance_renew_now
+    target: cover
+    when:
+      ends_within_days: 7
+      kinds: [insurance]
+    message: "Renew now: {cover} for {product} ends on {end_date} ({days_left})."
   ```
-- Notification events: **warranty expiring (30 days)**, **guarantee expiring (30 days)**, **lifespan exceeded**.
-- One notification per product per event (no daily duplicates).
-- Read/unread state and a dismiss action.
+- Shipped rules: **any cover ending within 30 days**, **insurance ending within 7 days** (second reminder), **lifespan exceeded**. Replaced products are skipped.
+- One notification per rule per cover/product per due date: no daily duplicates, a dismissed one stays gone, and a renewal (new end date) can notify again next year.
+- Read/unread state, mark all read, dismiss.
 - Channel: in-app only for the MVP. Email comes later.
+
+### Note: rules DSL and worker (2026-12-16)
+- Strict schema (Pydantic, unknown keys are errors), a fixed list of conditions and checked message placeholders: a typo fails at load time, and the file can't run code (`yaml.safe_load`, no `eval`).
+- The key is `target:`, not `on:`. YAML 1.1 reads a bare `on` as the boolean `true` (the "Norway problem"); the validator caught it.
+- `evaluate()` is a pure function (products + today in, alerts out), so rules are tested without a database.
+- "Today" is the Asia/Kolkata date (`app/clock.py`), not UTC, for every date rule.
+- In Kubernetes this becomes a CronJob running `python -m app.worker --once`.
 
 ## 9. Principles
 - Sundar must be able to explain every component. Each one gets a short design note.

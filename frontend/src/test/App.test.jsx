@@ -33,7 +33,8 @@ function mockBackend(routes) {
   const fetchMock = vi.fn(async (url, options = {}) => {
     const { pathname, search } = new URL(url);
     const key = `${options.method ?? "GET"} ${pathname}${search}`;
-    const [status, body] = routes[key] ?? [404, { detail: `No mock for ${key}` }];
+    const fallback = key === "GET /notifications" ? [200, []] : [404, { detail: `No mock for ${key}` }];
+    const [status, body] = routes[key] ?? fallback;
     return new Response(status === 204 ? null : JSON.stringify(body), { status });
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -344,6 +345,40 @@ describe("App", () => {
     expect(laptop).toHaveTextContent("Expired on");
     expect(screen.getByText("Old Phone").closest("li")).toHaveTextContent("Replaced on");
     expect(fetchMock.mock.calls.some(([url]) => url.endsWith("/products"))).toBe(true);
+  });
+
+  it("shows unread notifications in the bell and marks them read or dismisses them", async () => {
+    const note = (id, message, isRead = false) => ({
+      id, rule: "cover_ending", message, due_date: "2026-12-24", is_read: isRead,
+      created_at: "2026-12-16T02:30:00Z", product_id: "p1", product_name: "Swift VXi", cover_id: "c1",
+    });
+    const fetchMock = mockBackend({
+      "GET /auth/me": [200, USER],
+      "GET /products?status=active": [200, []],
+      "GET /notifications": [200, [
+        note("n1", "Comprehensive car insurance for Swift VXi ends on 24 Dec 2026 (in 8 days)."),
+        note("n2", "Warranty for Godrej Fridge ends on 10 Jan 2027 (in 25 days)."),
+        note("n3", "Old one", true),
+      ]],
+      "POST /notifications/n1/read": [204, null],
+      "POST /notifications/n2/dismiss": [204, null],
+      "POST /notifications/read-all": [204, null],
+    });
+    render(<App />);
+    const bell = await screen.findByRole("button", { name: "Notifications, 2 unread" });
+    await userEvent.click(bell);
+    const panel = screen.getByRole("dialog", { name: "Notifications" });
+    expect(panel).toHaveTextContent("Comprehensive car insurance for Swift VXi ends on 24 Dec 2026");
+    expect(panel).toHaveTextContent("Due 24 Dec 2026");
+
+    await userEvent.click(screen.getByText(/car insurance for Swift VXi/));
+    await userEvent.click(screen.getByRole("button", { name: /Dismiss: Warranty for Godrej Fridge/ }));
+    await userEvent.click(screen.getByText("Mark all read"));
+    const posted = fetchMock.mock.calls.filter(([, o]) => o?.method === "POST").map(([url]) => new URL(url).pathname);
+    expect(posted).toEqual(["/notifications/n1/read", "/notifications/n2/dismiss", "/notifications/read-all"]);
+
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });
 

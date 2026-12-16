@@ -15,12 +15,13 @@ it twice doesn't create duplicates.
 import argparse
 import uuid
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import clock
 from app.config import settings
 from app.db import SessionLocal
 from app.models import CoverKind, Document, DocType, ExtractionStatus, Product, User
@@ -211,7 +212,7 @@ def seed(db: Session, user: User, today: date | None = None) -> int:
     Returns:
         How many products were added.
     """
-    today = today or datetime.now(UTC).date()
+    today = today or clock.today()
     s3 = get_s3()
     existing = set(db.scalars(select(Product.invoice_number).where(
         Product.user_id == user.id, Product.invoice_number.like(f"{SEED_PREFIX}%"))))

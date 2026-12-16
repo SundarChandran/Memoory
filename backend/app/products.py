@@ -4,9 +4,10 @@ The worker (later PR) runs `refresh_derived` daily so status changes even
 when nobody edits the product.
 """
 import calendar
-from datetime import UTC, date, datetime
+from datetime import date
 from decimal import Decimal
 
+from app import clock
 from app.models import Cover, CoverKind, LifespanSource, Product, ProductStatus
 
 # Details the LLM asks the user for when the bill doesn't have them.
@@ -98,7 +99,7 @@ def refresh_derived(product: Product, today: date | None = None) -> None:
         product: The product to update (not saved; the caller commits).
         today: Override for tests. Defaults to today's UTC date.
     """
-    today = today or datetime.now(UTC).date()
+    today = today or clock.today()
     p = product
 
     for cover in p.covers:
