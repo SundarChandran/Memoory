@@ -123,6 +123,8 @@ CI never calls the Anthropic API (tests mock the LLM) and never downloads the em
 
 **Images:** after CI passes on `main`, `.github/workflows/publish.yml` pushes multi-arch (amd64 + arm64) images to GitHub Container Registry: `ghcr.io/sundarchandran/memoory-backend` and `memoory-frontend`, tagged with the commit SHA and `latest`. Each architecture is built natively on its own GitHub runner.
 
+**Deploy:** after the images are published, `.github/workflows/deploy.yml` deploys that exact commit to the VM over SSH with a restricted deploy key, then checks `https://<domain>/api/health/ready`. Manual runs can redeploy or roll back to any commit on `main`. Setup: [deploy/README.md](deploy/README.md#automatic-deploys-github-actions).
+
 **Production frontend image:** nginx (unprivileged, port 8080) serves the built app and forwards `/api/*` to the backend, so the browser talks to one origin (no CORS). Settings come from environment variables at container start (`BACKEND_URL`, `API_URL`, `GOOGLE_CLIENT_ID`), so one image fits every environment. `docker compose` keeps using the `dev` target (Vite with live reload).
 
 **Block merging until CI is green:** GitHub → Settings → Branches → Add branch ruleset (or classic rule) for `main` → *Require status checks to pass* → select the four jobs → Save.
@@ -132,4 +134,4 @@ CI never calls the Anthropic API (tests mock the LLM) and never downloads the em
 One Oracle Cloud Always Free ARM VM running k3s (single-node Kubernetes), HTTPS from Let's Encrypt. Step by step: [deploy/README.md](deploy/README.md).
 
 ## Status
-🚧 Login, products with covers (warranty, guarantee, parts, insurance, AMC), bill upload (OCR + LLM, multiple documents, duplicate check) and Ask (RAG with citations) done. Daily worker + notifications (YAML rules) done. CI (GitHub Actions) done. Kubernetes manifests for k3s on Oracle Cloud done. Nightly database backups done. Next: deploy workflow (GitHub → VM).
+🚧 Login, products with covers (warranty, guarantee, parts, insurance, AMC), bill upload (OCR + LLM, multiple documents, duplicate check) and Ask (RAG with citations) done. Daily worker + notifications (YAML rules) done. CI (GitHub Actions) done. Kubernetes manifests for k3s on Oracle Cloud done. Live at https://memoory.duckdns.org (k3s on Oracle Cloud), nightly database backups, automatic deploys from `main`. Next: Ollama fallback, MCP server, A2A agents.

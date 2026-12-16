@@ -181,6 +181,13 @@ jobs:
           kubectl kustomize deploy/k8s > /tmp/memoory.yaml
           # The domain must have reached the Ingress (replacements worked).
           grep -q 'host: memoory.duckdns.org' /tmp/memoory.yaml
+          # A deploy for one commit pins both images to it (deploy.sh writes an overlay).
+          sha=0123456789abcdef0123456789abcdef01234567
+          IMAGE_TAG=$sha ./deploy/scripts/deploy.sh --print > /tmp/release.yaml
+          test "$(grep -c "memoory-backend:$sha" /tmp/release.yaml)" -eq 3    # backend + migrate + worker
+          test "$(grep -c "memoory-frontend:$sha" /tmp/release.yaml)" -eq 1
+          if grep -q ':latest' /tmp/release.yaml; then echo 'latest left in release'; exit 1; fi
+          if IMAGE_TAG=not-a-sha ./deploy/scripts/deploy.sh --print >/dev/null 2>&1; then echo 'bad tag accepted'; exit 1; fi
           if grep -q 'DOMAIN_FROM_SITE_ENV' /tmp/memoory.yaml; then echo 'domain not replaced'; exit 1; fi
 
       # Every resource checked against the Kubernetes API schema (typos, wrong

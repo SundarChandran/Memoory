@@ -26,6 +26,8 @@ Internet ─► Oracle Security List (22, 80, 443) ─► VM firewall (iptables)
 | `scripts/create-secrets.sh` | Generates the passwords, asks for the API key, stores them in the cluster |
 | `scripts/deploy.sh` | Applies the manifests and waits until everything is up |
 | `scripts/restore-db.sh` | Lists the backups, or restores one (with a safety copy first) |
+| `scripts/setup-deploy-key.sh` | One-time: the restricted SSH key GitHub Actions deploys with |
+| `scripts/remote-deploy.sh` | What that key runs: checks the commit is on main, checks it out, `deploy.sh` |
 
 Secrets never touch Git: they're generated on the VM and live only in the
 `memoory-secrets` Secret.
@@ -66,11 +68,46 @@ Then open `https://<your domain>`.
 **Demo data (optional):** after signing in once with Google,
 `kubectl -n memoory exec deploy/backend -- python -m app.seed you@gmail.com`
 
-## Updating
-```bash
-cd ~/Memoory && git pull && ./deploy/scripts/deploy.sh
+## Automatic deploys (GitHub Actions)
+
 ```
-(The deploy workflow in the next PR will do this from GitHub.)
+merge to main -> CI -> Publish images (:<sha>) -> Deploy workflow
+  -> ssh with the deploy key -> remote-deploy.sh <sha> on the VM
+  -> git checkout <sha> -> IMAGE_TAG=<sha> deploy.sh -> rolling update
+  -> workflow checks https://<domain>/api/health/ready
+```
+
+The deploy key can only run `remote-deploy.sh` (a `command=` forced command
+with `restrict` in `authorized_keys`): no shell, no terminal, no forwarding,
+and it only deploys commits that are on `main`. The workflow pins the VM's
+SSH host key, so it can't be tricked into talking to another server.
+
+**One-time setup**
+
+1. On the VM:
+   ```bash
+   cd ~/Memoory && git checkout main && git pull
+   ./deploy/scripts/setup-deploy-key.sh <PUBLIC_IP>
+   ```
+   It prints two values and waits. Leave it open.
+2. GitHub → repo **Settings → Environments → New environment** → name `production`.
+   - *Deployment branches and tags*: **Selected branches** → add `main`.
+   - **Environment secrets**:
+     - `DEPLOY_SSH_KEY`: the whole private key the script printed, including the BEGIN/END lines.
+     - `DEPLOY_KNOWN_HOSTS`: the one line it printed.
+   - **Environment variables**:
+     - `DEPLOY_HOST`: the VM's public IP.
+     - `DEPLOY_URL`: `https://memoory.duckdns.org`.
+3. Back on the VM, press Enter. The script deletes the private key from the VM.
+4. Test: GitHub → **Actions → Deploy → Run workflow** (leave *sha* empty).
+
+**Roll back:** Actions → Deploy → Run workflow → paste an older commit sha
+from `main`. The images for every published commit stay on ghcr.io.
+
+**By hand** (on the VM), if ever needed:
+```bash
+cd ~/Memoory && git checkout main && git pull && ./deploy/scripts/deploy.sh   # images "latest"
+```
 
 ## Backups
 Every night at 02:30 IST the `postgres-backup` CronJob writes

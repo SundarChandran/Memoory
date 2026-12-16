@@ -207,3 +207,10 @@ The backend talks plain **S3 API through boto3**, so the storage provider can ch
   - The backend is never exposed directly: nginx forwards `/api`.
 - **Oracle firewall gotcha:** Oracle's Ubuntu image has its own iptables rules that reject everything but SSH, including forwarded (pod) traffic. `setup-vm.sh` opens 80/443 and the pod/service ranges, and removes the FORWARD reject.
 - **Checked in CI:** shellcheck, kustomize render, kubeconform schemas (with cert-manager and Traefik CRDs), arm64 images exist, pinned SeaweedFS starts in `mini` mode.
+- **Automatic deploys:**
+  - Publish (images `:<sha>`) → Deploy workflow → SSH → `remote-deploy.sh <sha>` → `deploy.sh` with an overlay pinning both images to that sha.
+  - Each deploy runs exactly the tested build, and rolling back means deploying an older sha.
+  - The deploy key is a forced command with `restrict`, and only commits on `main` are accepted.
+  - The host key is pinned (no `StrictHostKeyChecking=no`).
+  - Secrets sit in a `production` GitHub Environment limited to `main`.
+  - Chosen over a pull-based agent (Argo CD/Flux) to stay light on one small VM; worth revisiting with more services.
