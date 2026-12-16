@@ -141,6 +141,8 @@ jobs:
       - name: Smoke test frontend image
         if: matrix.service == 'frontend'
         run: |
+          # On any failure, show what the container said before the job stops.
+          trap 'echo "--- container logs"; docker logs web || true; echo "--- headers"; curl -sI http://localhost:8080/ || true' ERR
           docker run -d --name web -p 8080:8080 -e GOOGLE_CLIENT_ID=ci-test.apps.googleusercontent.com memoory-frontend:ci
           for i in $(seq 1 20); do curl -fs http://localhost:8080/ >/dev/null && break; sleep 1; done
           curl -fs http://localhost:8080/ | grep -q '<div id="root">'
