@@ -78,6 +78,12 @@ sudo install -m 600 -o "$(id -u)" -g "$(id -g)" /etc/rancher/k3s/k3s.yaml "$HOME
 export KUBECONFIG="$HOME/.kube/config"
 
 log "Waiting for the node to be Ready"
+# Right after k3s starts the node isn't registered yet, and `kubectl wait`
+# fails at once on "no matching resources". Wait for it to appear first.
+for _ in $(seq 60); do
+  [[ -n "$(kubectl get nodes -o name 2>/dev/null)" ]] && break
+  sleep 5
+done
 kubectl wait --for=condition=Ready node --all --timeout=300s
 
 log "Waiting for Traefik (k3s installs it a moment after the node starts)"
