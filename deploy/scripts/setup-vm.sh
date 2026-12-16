@@ -76,8 +76,20 @@ fi
 mkdir -p "$HOME/.kube"
 sudo install -m 600 -o "$(id -u)" -g "$(id -g)" /etc/rancher/k3s/k3s.yaml "$HOME/.kube/config"
 export KUBECONFIG="$HOME/.kube/config"
+# k3s's kubectl otherwise reads the root-only /etc/rancher/k3s/k3s.yaml
+# ("permission denied"). Make every new shell use the private copy.
+if ! grep -q 'KUBECONFIG=' "$HOME/.bashrc" 2>/dev/null; then
+  # shellcheck disable=SC2016  # $HOME must stay literal in .bashrc
+  echo 'export KUBECONFIG=$HOME/.kube/config' >> "$HOME/.bashrc"
+fi
 
 log "Waiting for the node to be Ready"
+# Right after k3s starts the node isn't registered yet, and `kubectl wait`
+# fails at once on "no matching resources". Wait for it to appear first.
+for _ in $(seq 60); do
+  [[ -n "$(kubectl get nodes -o name 2>/dev/null)" ]] && break
+  sleep 5
+done
 kubectl wait --for=condition=Ready node --all --timeout=300s
 
 log "Waiting for Traefik (k3s installs it a moment after the node starts)"
@@ -103,5 +115,5 @@ for attempt in $(seq 10); do
   sleep 6
 done
 
-log "Done. Next: ./deploy/scripts/create-secrets.sh, then ./deploy/scripts/deploy.sh"
+log "Done. Run \"source ~/.bashrc\" (or reconnect), then ./deploy/scripts/create-secrets.sh and ./deploy/scripts/deploy.sh"
 kubectl get nodes -o wide
