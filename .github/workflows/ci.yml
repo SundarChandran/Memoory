@@ -172,7 +172,7 @@ jobs:
 
       # shellcheck and kubectl come preinstalled on GitHub's Ubuntu runners.
       - name: Shell scripts (shellcheck)
-        run: shellcheck deploy/scripts/*.sh frontend/nginx/40-runtime-config.sh
+        run: shellcheck deploy/scripts/*.sh deploy/k8s/backup.sh frontend/nginx/40-runtime-config.sh
 
       # The same build `kubectl apply -k` does on the VM, with the example settings.
       - name: Render manifests (kustomize)
@@ -210,3 +210,37 @@ jobs:
           docker run -d --name s3 -p 8333:8333 -e AWS_ACCESS_KEY_ID=ci -e AWS_SECRET_ACCESS_KEY=ci-only-secret -e S3_BUCKET=documents "$image" mini -dir=/data
           for i in $(seq 1 60); do curl -s -o /dev/null http://localhost:8333/ && break; sleep 1; done
           curl -s -o /dev/null -w 'S3 port answered: HTTP %{http_code}\n' http://localhost:8333/ || { docker logs s3; exit 1; }
+
+      # The real backup.sh against a real Postgres + pgvector, then a restore with
+      # the same pg_restore flags as restore-db.sh. Proves: the dump is valid,
+      # vector data survives, old backups are pruned, restore brings data back.
+      - name: Backup and restore round trip
+        run: |
+          mkdir -m 777 /tmp/backups
+          docker network create bk
+          docker run -d --name pg --network bk -v /tmp/backups:/backups \
+            -e POSTGRES_USER=memoory -e POSTGRES_PASSWORD=ci-only -e POSTGRES_DB=memoory pgvector/pgvector:pg16
+          # Over TCP: the image's first-start setup server listens on the socket only,
+          # so this waits for the real server.
+          for i in $(seq 1 60); do docker exec pg pg_isready -h 127.0.0.1 -U memoory -d memoory && break; sleep 1; done
+          q() { docker exec pg psql -U memoory -d memoory -tAc "$1"; }
+          q "CREATE EXTENSION vector; CREATE TABLE t (id int, v vector(3)); INSERT INTO t VALUES (1,'[1,2,3]'),(2,'[4,5,6]');"
+
+          # Three runs with KEEP=2 (as the postgres user, like in the cluster).
+          for run in 1 2 3; do
+            docker run --rm --network bk --user 999:999 \
+              -v "$PWD/deploy/k8s/backup.sh:/scripts/backup.sh:ro" -v /tmp/backups:/backups \
+              -e PGHOST=pg -e PGUSER=memoory -e PGDATABASE=memoory -e PGPASSWORD=ci-only -e BACKUP_KEEP=2 \
+              pgvector/pgvector:pg16 sh /scripts/backup.sh
+            sleep 1   # names have one-second resolution
+          done
+          test "$(ls /tmp/backups/memoory-*.dump | wc -l)" -eq 2 || { echo "pruning failed"; ls -l /tmp/backups; exit 1; }
+
+          # Damage the data, then restore the newest backup.
+          q "DELETE FROM t WHERE id = 2; INSERT INTO t VALUES (9,'[0,0,0]');"
+          latest=$(ls /tmp/backups/memoory-*.dump | sort -r | head -1)
+          docker exec pg pg_restore --clean --if-exists --no-owner --single-transaction \
+            -U memoory -d memoory "/backups/$(basename "$latest")"
+          test "$(q "SELECT string_agg(id::text || v::text, ' ' ORDER BY id) FROM t")" = "1[1,2,3] 2[4,5,6]" \
+            || { echo "restored data differs: $(q 'SELECT * FROM t')"; exit 1; }
+          echo "round trip ok"

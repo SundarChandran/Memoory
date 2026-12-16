@@ -18,6 +18,7 @@ resources:
   - storage.yaml
   - backend.yaml
   - worker.yaml
+  - backup.yaml
   - frontend.yaml
   - ingress.yaml
   - network-policies.yaml
@@ -28,6 +29,9 @@ resources:
 configMapGenerator:
   - name: site
     envs: [site.env]
+  # The backup script, mounted into the backup pod (backup.yaml).
+  - name: backup-script
+    files: [backup.sh]
 
 # Which image version to run. "latest" = the newest green build of main;
 # the deploy workflow (next PR) will set the exact commit instead.

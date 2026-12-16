@@ -116,7 +116,7 @@ npm test
 |---|---|
 | Backend | `ruff` lint, migrations up, models match migrations (`alembic check`), all tests against a real Postgres + pgvector (DB tests must run, never skip), migrations down and up again |
 | Frontend | `npm ci`, tests, production build |
-| Deploy files | `shellcheck` on the scripts, manifests render (`kubectl kustomize`) and pass the Kubernetes schemas (`kubeconform`), third-party images have arm64 builds, pinned SeaweedFS starts |
+| Deploy files | `shellcheck` on the scripts, manifests render (`kubectl kustomize`) and pass the Kubernetes schemas (`kubeconform`), third-party images have arm64 builds, pinned SeaweedFS starts, backup/restore round trip against a real Postgres |
 | Docker | both production images build and pass a smoke test (backend: imports, Tesseract, embedding model works offline; frontend: nginx serves the app, `config.js`, headers, rejects a bad setting) |
 
 CI never calls the Anthropic API (tests mock the LLM) and never downloads the embedding model in tests.
@@ -132,4 +132,4 @@ CI never calls the Anthropic API (tests mock the LLM) and never downloads the em
 One Oracle Cloud Always Free ARM VM running k3s (single-node Kubernetes), HTTPS from Let's Encrypt. Step by step: [deploy/README.md](deploy/README.md).
 
 ## Status
-🚧 Login, products with covers (warranty, guarantee, parts, insurance, AMC), bill upload (OCR + LLM, multiple documents, duplicate check) and Ask (RAG with citations) done. Daily worker + notifications (YAML rules) done. CI (GitHub Actions) done. Kubernetes manifests for k3s on Oracle Cloud done. Next: deploy workflow + database backups.
+🚧 Login, products with covers (warranty, guarantee, parts, insurance, AMC), bill upload (OCR + LLM, multiple documents, duplicate check) and Ask (RAG with citations) done. Daily worker + notifications (YAML rules) done. CI (GitHub Actions) done. Kubernetes manifests for k3s on Oracle Cloud done. Nightly database backups done. Next: deploy workflow (GitHub → VM).
