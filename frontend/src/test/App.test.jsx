@@ -271,6 +271,21 @@ describe("App", () => {
     expect(await screen.findByText(/couldn't find anything/)).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Sources" })).not.toBeInTheDocument();
   });
+
+  it("shows the green guarantee tick only while the guarantee runs", async () => {
+    mockBackend({
+      "GET /auth/me": [200, USER],
+      "GET /products?status=active": [200, [
+        { ...PRODUCT, id: "p1", name: "Induction Cooktop", guarantee_end_date: "2099-01-01" },
+        { ...PRODUCT, id: "p2", name: "Earbuds", guarantee_end_date: "2020-01-01" },
+      ]],
+    });
+    render(<App />);
+    await screen.findByText("Induction Cooktop");
+    const ticks = screen.getAllByRole("img", { name: /Guarantee active until/ });
+    expect(ticks).toHaveLength(1);
+    expect(ticks[0].closest("li")).toHaveTextContent("Induction Cooktop");
+  });
 });
 
 /**

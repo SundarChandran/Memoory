@@ -70,6 +70,8 @@ Useful commands:
 
 ```bash
 docker compose exec backend python -m app.reindex      # make older documents searchable in Ask
+docker compose exec backend python -m app.seed you@gmail.com            # add 9 sample products (synthetic bills)
+docker compose exec backend python -m app.seed you@gmail.com --remove   # remove them again
 docker compose logs -f backend                          # follow backend logs
 docker compose exec backend alembic upgrade head        # run migrations manually
 docker compose down                                     # stop everything (data is kept)

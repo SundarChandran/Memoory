@@ -100,3 +100,10 @@ button:disabled, .button.disabled { opacity: 0.6; cursor: default; }
 .sources li { padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
 .sources a { color: var(--accent); }
 .snippet { margin: 0.25rem 0 0; color: var(--muted); white-space: pre-line; }
+
+/* Green tick: guarantee still active (top-right corner of the card) */
+.product-list > li.card { position: relative; }
+.guarantee-tick { position: absolute; top: 0.6rem; right: 0.6rem; display: inline-flex; align-items: center;
+  gap: 0.25rem; font-size: 0.75rem; font-weight: 600; color: #1e8e3e; background: #e6f4ea;
+  padding: 0.15rem 0.5rem 0.15rem 0.25rem; border-radius: 999px; }
+.product-list > li.card:has(.guarantee-tick) .card-head { padding-right: 6.5rem; }
