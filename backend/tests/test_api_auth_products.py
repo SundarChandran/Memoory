@@ -16,29 +16,6 @@ def fake_claims(sub: str) -> dict:
             "picture": None, "email_verified": True}
 
 
-@pytest.fixture
-def make_user(needs_db):
-    """Create a user and return a TestClient logged in as them."""
-    created = []
-
-    def _make() -> TestClient:
-        with SessionLocal() as db:
-            sub = f"test-{uuid.uuid4()}"
-            user = User(google_sub=sub, email=f"{sub}@example.com")
-            db.add(user)
-            db.commit()
-            created.append(user.id)
-            client = TestClient(app)
-            client.cookies.set(auth.COOKIE_NAME, auth.create_session_token(user.id))
-            return client
-
-    yield _make
-    with SessionLocal() as db:
-        for user_id in created:
-            db.delete(db.get(User, user_id))
-        db.commit()
-
-
 # ---------- auth ----------
 
 def test_login_creates_user_and_sets_cookie(needs_db):

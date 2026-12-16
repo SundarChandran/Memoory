@@ -9,3 +9,8 @@ boto3==1.*
 google-auth==2.*
 requests==2.*
 pyjwt==2.*
+python-multipart==0.0.*
+anthropic==2.*
+pytesseract==0.3.*
+pypdfium2==5.*
+pillow==13.*

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { listProducts, replaceProduct } from "../api.js";
-import AddProductForm from "./AddProductForm.jsx";
+import { createProduct, listProducts, replaceProduct } from "../api.js";
 import ProductCard from "./ProductCard.jsx";
+import ProductForm from "./ProductForm.jsx";
+import UploadBill from "./UploadBill.jsx";
 
 // Tab label -> backend status. "Archive" holds products whose cover has ended.
 export const TABS = [
@@ -11,13 +12,14 @@ export const TABS = [
   { label: "Replaced", status: "replaced" },
 ];
 
-/** Products screen: tabs for Active / Archive / Replaced, the list, and the add form. */
+/** Products screen: tabs for Active / Archive / Replaced, the list, and the add panels. */
 export default function ProductsPage() {
   const [tab, setTab] = useState(TABS[0].status);
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [showForm, setShowForm] = useState(false);
+  // Which add panel is open: "upload" (bill), "manual" (empty form) or null.
+  const [panel, setPanel] = useState(null);
 
   /** Loads the products for the selected tab from the backend. */
   const load = useCallback(async () => {
@@ -51,9 +53,9 @@ export default function ProductsPage() {
     }
   }
 
-  /** After a product is saved: close the form and show the tab it landed in. */
+  /** After a product is saved: close the panel and show the tab it landed in. */
   function handleCreated(product) {
-    setShowForm(false);
+    setPanel(null);
     if (product.status === tab) load();
     else setTab(product.status);
   }
@@ -74,12 +76,20 @@ export default function ProductsPage() {
             </button>
           ))}
         </nav>
-        <button type="button" className="primary" onClick={() => setShowForm((v) => !v)}>
-          {showForm ? "Close" : "Add product"}
-        </button>
+        {panel ? (
+          <button type="button" onClick={() => setPanel(null)}>Close</button>
+        ) : (
+          <div className="actions">
+            <button type="button" className="primary" onClick={() => setPanel("upload")}>
+              Upload bill
+            </button>
+            <button type="button" onClick={() => setPanel("manual")}>Add manually</button>
+          </div>
+        )}
       </div>
 
-      {showForm && <AddProductForm onCreated={handleCreated} />}
+      {panel === "upload" && <UploadBill onSaved={handleCreated} />}
+      {panel === "manual" && <ProductForm onSave={createProduct} onSaved={handleCreated} />}
       {error && <p role="alert" className="error">{error}</p>}
 
       {loading ? (

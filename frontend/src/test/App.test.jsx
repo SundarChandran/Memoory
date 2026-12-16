@@ -101,7 +101,7 @@ describe("App", () => {
       "POST /products": [201, { ...PRODUCT, name: "Fridge" }],
     });
     render(<App />);
-    await userEvent.click(await screen.findByText("Add product"));
+    await userEvent.click(await screen.findByText("Add manually"));
     await userEvent.type(screen.getByLabelText("Product name"), "Fridge");
     await userEvent.type(screen.getByLabelText("Warranty (years)"), "2");
     await userEvent.click(screen.getByText("Save"));
@@ -112,5 +112,59 @@ describe("App", () => {
       return call;
     });
     expect(JSON.parse(createOptions.body)).toEqual({ name: "Fridge", warranty_years: "2" });
+  });
+
+  it("uploads a bill, shows the questions, and saves the reviewed product", async () => {
+    const fetchMock = mockBackend({
+      "GET /auth/me": [200, USER],
+      "GET /products?status=active": [200, []],
+      "POST /documents": [201, {
+        id: "d1", filename: "lg_bill.pdf", extraction_status: "review", error: null,
+        fields: { name: "LG Washing Machine", cost: "45999.00", purchase_date: "2026-11-02" },
+        questions: [{ field: "warranty_years", question: "How many years of warranty came with the washer?" }],
+      }],
+      "POST /documents/d1/confirm": [201, { ...PRODUCT, name: "LG Washing Machine" }],
+    });
+    render(<App />);
+    await userEvent.click(await screen.findByText("Upload bill"));
+    const file = new File(["%PDF-1.4"], "lg_bill.pdf", { type: "application/pdf" });
+    await userEvent.upload(screen.getByLabelText(/Choose a bill/), file);
+
+    // Pre-filled from the bill; the missing field shows the LLM's question.
+    expect(await screen.findByLabelText("Product name")).toHaveValue("LG Washing Machine");
+    const warranty = screen.getByLabelText("Warranty (years)");
+    expect(warranty).toHaveAccessibleDescription("How many years of warranty came with the washer?");
+
+    // The file went up as multipart form data.
+    const [, uploadOptions] = fetchMock.mock.calls.find(([url]) => url.endsWith("/documents"));
+    expect(uploadOptions.body.get("file").name).toBe("lg_bill.pdf");
+
+    await userEvent.type(warranty, "2");
+    await userEvent.click(screen.getByText("Save"));
+    const [, confirmOptions] = await vi.waitFor(() => {
+      const call = fetchMock.mock.calls.find(([url]) => url.endsWith("/documents/d1/confirm"));
+      if (!call) throw new Error("not called yet");
+      return call;
+    });
+    expect(JSON.parse(confirmOptions.body)).toEqual({
+      name: "LG Washing Machine", cost: "45999.00", purchase_date: "2026-11-02", warranty_years: "2",
+    });
+  });
+
+  it("lets the user fill the form when the bill can't be read", async () => {
+    mockBackend({
+      "GET /auth/me": [200, USER],
+      "GET /products?status=active": [200, []],
+      "POST /documents": [201, {
+        id: "d2", filename: "blurry.jpg", extraction_status: "failed",
+        error: "No text found on this bill. Try a clearer, well-lit photo.", fields: {}, questions: [],
+      }],
+    });
+    render(<App />);
+    await userEvent.click(await screen.findByText("Upload bill"));
+    await userEvent.upload(screen.getByLabelText(/Choose a bill/),
+      new File(["x"], "blurry.jpg", { type: "image/jpeg" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("No text found on this bill.");
+    expect(screen.getByLabelText("Product name")).toHaveValue("");
   });
 });

@@ -38,6 +38,8 @@ The backend applies database migrations automatically on start.
 
 **Google login:** create a Web OAuth client in Google Cloud Console (Google Auth Platform → Clients), add `http://localhost:5173` as an authorized JavaScript origin, and put the Client ID in `.env` as `GOOGLE_CLIENT_ID`. Set `JWT_SECRET` to a long random string.
 
+**Bill reading (LLM):** create an API key in the [Claude Console](https://platform.claude.com) (Settings → API keys) and put it in `.env` as `ANTHROPIC_API_KEY`. Without it, uploads still work but you fill in the details yourself.
+
 ### API so far
 
 | Method | Path | What |
@@ -50,6 +52,9 @@ The backend applies database migrations automatically on start.
 | GET | `/products/{id}` | One product |
 | PATCH | `/products/{id}` | Update only the fields sent |
 | POST | `/products/{id}/replace` | Mark as replaced |
+| POST | `/documents` | Upload a bill (PDF/JPG/PNG, max 10 MB): store, OCR, LLM extraction, questions for missing details |
+| GET | `/documents/{id}` | Upload status and extracted details |
+| POST | `/documents/{id}/confirm` | Save the reviewed details as a product |
 
 **Live reload:** `docker-compose.override.yml` mounts `backend/` and `frontend/` into their containers, so saving a file updates the API or the page by itself. No rebuild needed.
 Rebuild only when you change `requirements.txt`, `package.json` or a `Dockerfile`:
@@ -73,7 +78,7 @@ docker compose down -v                                  # stop and delete all lo
 docker compose up -d db storage         # only the dependencies
 cd backend
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -r requirements-dev.txt
+pip install -r requirements-dev.txt     # also install Tesseract OCR: https://github.com/UB-Mannheim/tesseract/wiki (Windows)
 cp ../.env.example .env
 alembic upgrade head
 uvicorn app.main:app --reload
@@ -90,4 +95,4 @@ npm test
 ```
 
 ## Status
-🚧 Login, Products API and a basic UI (Active / Archive / Replaced, add product, mark replaced) done. Next: upload + OCR + extraction.
+🚧 Login, Products API, basic UI, and bill upload with OCR + LLM extraction done. Next: embeddings and RAG search (Ask).

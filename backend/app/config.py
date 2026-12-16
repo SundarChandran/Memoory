@@ -24,6 +24,14 @@ class Settings(BaseSettings):
     session_ttl_minutes: int = 60 * 24 * 7
     cookie_secure: bool = False  # True in production (HTTPS only)
 
+    # LLM Gateway. Claude Haiku extracts bill fields; Ollama fallback comes later.
+    anthropic_api_key: str = ""  # secret: only in your local .env / a k8s Secret
+    llm_model: str = "claude-haiku-5-5"
+    llm_timeout_seconds: float = 30
+
+    # Uploads: largest bill file we accept.
+    max_upload_mb: int = 10
+
     # React dev server, allowed to call the API with cookies.
     cors_origins: list[str] = ["http://localhost:5173"]
 

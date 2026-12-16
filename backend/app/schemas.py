@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.models import LifespanSource, ProductStatus
+from app.models import DocType, ExtractionStatus, LifespanSource, ProductStatus
 
 
 class GoogleLogin(BaseModel):
@@ -73,3 +73,28 @@ class ProductOut(ProductFields):
     missing_fields: list[str]
     created_at: datetime
     updated_at: datetime
+
+
+class Question(BaseModel):
+    """A question for a detail the bill didn't have."""
+    field: str      # product field the answer goes into, e.g. "warranty_years"
+    question: str   # text shown to the user
+
+
+class DocumentOut(BaseModel):
+    """An uploaded bill and what was extracted from it.
+
+    `fields` and `questions` are filled when `extraction_status` is "review".
+    `error` explains a "failed" status.
+    """
+    id: uuid.UUID
+    filename: str
+    mime_type: str
+    size_bytes: int
+    doc_type: DocType
+    extraction_status: ExtractionStatus
+    error: str | None
+    product_id: uuid.UUID | None
+    fields: dict
+    questions: list[Question]
+    created_at: datetime
