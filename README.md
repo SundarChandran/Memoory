@@ -60,6 +60,8 @@ The backend applies database migrations automatically on start.
 | GET | `/documents/{id}/file` | Open the original file |
 | POST | `/products/{id}/documents` | Add documents found later; returns suggestions for missing fields |
 | POST | `/ask` | Ask a question; answered from your documents with cited sources (RAG) |
+| GET | `/notifications` | Bell list (unread first) |
+| POST | `/notifications/{id}/read`, `/notifications/read-all`, `/notifications/{id}/dismiss` | Read / dismiss |
 
 **Live reload:** `docker-compose.override.yml` mounts `backend/` and `frontend/` into their containers, so saving a file updates the API or the page by itself. No rebuild needed.
 Rebuild only when you change `requirements.txt`, `package.json` or a `Dockerfile`:
@@ -72,6 +74,8 @@ Useful commands:
 
 ```bash
 docker compose exec backend python -m app.reindex      # make older documents searchable in Ask
+docker compose restart worker                          # run the notification rules now (also runs daily 08:00 IST)
+docker compose logs worker                             # what the last run did
 docker compose exec backend python -m app.seed you@gmail.com            # add 10 sample products (synthetic bills)
 docker compose exec backend python -m app.seed you@gmail.com --remove   # remove them again
 docker compose logs -f backend                          # follow backend logs
@@ -103,4 +107,4 @@ npm test
 ```
 
 ## Status
-🚧 Login, products with covers (warranty, guarantee, parts, insurance, AMC), bill upload (OCR + LLM, multiple documents, duplicate check) and Ask (RAG with citations) done. Next: worker + notifications.
+🚧 Login, products with covers (warranty, guarantee, parts, insurance, AMC), bill upload (OCR + LLM, multiple documents, duplicate check) and Ask (RAG with citations) done. Daily worker + notifications (YAML rules) done. Next: CI (GitHub Actions).

@@ -46,6 +46,26 @@ services:
         condition: service_healthy
       storage:
         condition: service_started
+    # Healthy once migrations ran and the API answers; the worker waits for this.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Daily job: refresh statuses + create notifications from backend/rules/notifications.yaml.
+  # Runs once at start, then every day at NOTIFY_HOUR (08:00 IST).
+  worker:
+    build: ./backend
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      S3_ENDPOINT: http://storage:8333
+      EMBEDDING_WARMUP: "false"
+    command: ["python", "-m", "app.worker"]
+    depends_on:
+      backend:
+        condition: service_healthy
 
   frontend:
     build: ./frontend

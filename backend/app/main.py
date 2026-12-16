@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import ask, auth, documents, health, products
+from app.api import ask, auth, documents, health, notifications, products
 from app.config import settings
 from app.embeddings import warm_up
 from app.storage import ensure_bucket, get_s3
@@ -50,3 +50,4 @@ app.include_router(products.router)
 app.include_router(documents.router)
 app.include_router(documents.product_router)
 app.include_router(ask.router)
+app.include_router(notifications.router)

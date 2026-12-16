@@ -1,0 +1,32 @@
+# Notification rules. The worker (python -m app.worker) checks them every day.
+#
+#   target: cover    -> checked for each cover (warranty, guarantee, part, insurance, AMC)
+#   target: product  -> checked for each product
+# Replaced products are always skipped.
+#
+# Conditions you can use under `when`:
+#   cover rules:    ends_within_days: N   (0..365)   kinds: [insurance, amc, ...]  (optional)
+#   product rules:  lifespan_exceeded: true
+#
+# Message placeholders: {product} {cover} {end_date} {days_left} {provider}
+# Each rule notifies once per cover/product per due date (no daily repeats).
+
+rules:
+  - name: cover_ending
+    target: cover
+    when:
+      ends_within_days: 30
+    message: "{cover} for {product} ends on {end_date} ({days_left})."
+
+  - name: insurance_renew_now
+    target: cover
+    when:
+      ends_within_days: 7
+      kinds: [insurance]
+    message: "Renew now: {cover} for {product} ends on {end_date} ({days_left})."
+
+  - name: lifespan_exceeded
+    target: product
+    when:
+      lifespan_exceeded: true
+    message: "{product} is past its expected safe lifespan. Check it or plan a replacement."

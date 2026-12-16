@@ -17,11 +17,11 @@ import logging
 import re
 import uuid
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
+from app import clock
 from app.config import settings
 from app.embeddings import EmbeddingError, get_embedder
 from app.llm import answer_question
@@ -328,7 +328,7 @@ def ask(db: Session, user_id: uuid.UUID, question: str) -> AskResult:
     if not sources:
         return AskResult(NOT_FOUND, found=False)  # nothing to read: skip the LLM call
 
-    today = datetime.now(UTC).date().isoformat()
+    today = clock.today().isoformat()
     llm = answer_question(question, [(s.id, s.text) for s in sources], today)
 
     # Trust only citations of sources we sent; drop invented ones like [S99].

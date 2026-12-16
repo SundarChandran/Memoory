@@ -35,6 +35,11 @@ class Settings(BaseSettings):
     embedding_warmup: bool = True        # load the model in the background at startup
     rag_top_k: int = 6                   # document chunks sent to the LLM per question
 
+    # Dates ("today", expiry) and the worker's schedule use this time zone.
+    timezone: str = "Asia/Kolkata"
+    notify_hour: int = 8                  # the worker runs daily at this local hour
+    rules_file: str = "rules/notifications.yaml"
+
     # Uploads: largest bill file we accept.
     max_upload_mb: int = 10
 

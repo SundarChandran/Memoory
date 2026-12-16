@@ -225,3 +225,16 @@ class AskOut(BaseModel):
     answer: str
     found: bool
     sources: list[SourceOut]
+
+
+class NotificationOut(BaseModel):
+    """One alert in the bell list."""
+    id: uuid.UUID
+    rule: str                    # which rule created it, e.g. "insurance_renew_now"
+    message: str
+    due_date: date               # when the cover ends (or the lifespan ended)
+    is_read: bool
+    created_at: datetime
+    product_id: uuid.UUID
+    product_name: str
+    cover_id: uuid.UUID | None

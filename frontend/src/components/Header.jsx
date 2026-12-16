@@ -1,5 +1,7 @@
+import NotificationBell from "./NotificationBell.jsx";
+
 /**
- * Top bar with the app name, the user's name/photo and a logout button.
+ * Top bar with the app name, the notification bell, the user's name/photo and a logout button.
  *
  * @param {{user: {email: string, name: string|null, avatar_url: string|null}, onLogout: () => void}} props
  */
@@ -8,6 +10,7 @@ export default function Header({ user, onLogout }) {
     <header className="header">
       <span className="brand">Memoory</span>
       <div className="user">
+        <NotificationBell />
         {user.avatar_url && (
           // no-referrer: Google's photo URLs can refuse requests that carry a referrer.
           <img src={user.avatar_url} alt="" className="avatar" referrerPolicy="no-referrer" />
