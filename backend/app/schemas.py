@@ -3,9 +3,9 @@ import uuid
 from datetime import date, datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.models import DocType, ExtractionStatus, LifespanSource, ProductStatus
+from app.models import CoverKind, DocType, ExtractionStatus, LifespanSource, ProductStatus
 
 
 class GoogleLogin(BaseModel):
@@ -40,20 +40,75 @@ class ProductFields(BaseModel):
     discount: Decimal | None = Field(None, ge=0, max_digits=12, decimal_places=2)
     currency: str | None = Field(None, min_length=3, max_length=3)
 
-    warranty_years: Decimal | None = Field(None, ge=0, le=50, decimal_places=1)
-    guarantee_years: Decimal | None = Field(None, ge=0, le=50, decimal_places=1)
     service_center_contact: str | None = None
 
     lifespan_years: Decimal | None = Field(None, gt=0, le=100, decimal_places=1)
 
 
-class ProductCreate(ProductFields):
+YEARS = Field(None, ge=0, le=50, decimal_places=1)
+
+
+class CoverIn(BaseModel):
+    """A cover to add: warranty, guarantee, part, insurance, AMC, ...
+
+    Give either `years` (counted from `start_date`, or the purchase date) or
+    an exact `end_date` (e.g. from an insurance policy), not both.
+    """
+    kind: CoverKind
+    name: str | None = Field(None, max_length=120)          # e.g. "Compressor"
+    provider: str | None = Field(None, max_length=120)      # e.g. the insurer
+    policy_number: str | None = Field(None, max_length=120)
+    start_date: date | None = None
+    years: Decimal | None = YEARS
+    end_date: date | None = None
+    premium: Decimal | None = Field(None, ge=0, max_digits=12, decimal_places=2)
+
+    @model_validator(mode="after")
+    def years_or_end_date(self) -> "CoverIn":
+        """Exactly one way to know the end; the end can't be before the start."""
+        if (self.years is None) == (self.end_date is None):
+            raise ValueError("Give the cover's years or its end date (one of them)")
+        if self.end_date and self.start_date and self.end_date < self.start_date:
+            raise ValueError("The end date is before the start date")
+        return self
+
+
+class CoverOut(BaseModel):
+    """A cover as returned by the API. `end_date` is already calculated."""
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    kind: CoverKind
+    name: str | None
+    provider: str | None
+    policy_number: str | None
+    start_date: date | None
+    years: Decimal | None
+    end_date: date | None
+    premium: Decimal | None
+
+
+class CoverShortcuts(BaseModel):
+    """Input-only shortcuts for covers, used by the form and the LLM.
+
+    `warranty_years` / `guarantee_years` set the product's main warranty /
+    guarantee (null removes it). `covers` adds extra covers.
+    """
+    warranty_years: Decimal | None = YEARS
+    guarantee_years: Decimal | None = YEARS
+    covers: list[CoverIn] = Field(default_factory=list, max_length=10)
+
+
+class ProductCreate(ProductFields, CoverShortcuts):
     """Body of POST /products. Only `name` is required."""
     name: str = Field(min_length=1, max_length=255)
 
 
-class ProductUpdate(ProductFields):
-    """Body of PATCH /products/{id}. Only the fields sent are changed."""
+class ProductUpdate(ProductFields, CoverShortcuts):
+    """Body of PATCH /products/{id}. Only the fields sent are changed.
+
+    `covers` here *adds* covers; to remove one use DELETE /products/{id}/covers/{cover_id}.
+    """
     name: str | None = Field(None, min_length=1, max_length=255)
 
 
@@ -74,8 +129,12 @@ class ProductOut(ProductFields):
     id: uuid.UUID
     name: str
     currency: str
+    # Read from the main warranty / guarantee cover (see Product properties).
+    warranty_years: Decimal | None
     warranty_end_date: date | None
+    guarantee_years: Decimal | None
     guarantee_end_date: date | None
+    covers: list[CoverOut] = []
     lifespan_source: LifespanSource | None
     status: ProductStatus
     replaced_at: datetime | None
@@ -88,7 +147,7 @@ class ProductOut(ProductFields):
 
 class Question(BaseModel):
     """A question for a detail the bill didn't have."""
-    field: str      # product field the answer goes into, e.g. "warranty_years"
+    field: str      # what the answer fills, e.g. "store" or "cover"
     question: str   # text shown to the user
 
 
@@ -133,9 +192,10 @@ class ConfirmUpload(BaseModel):
 class AttachOut(BaseModel):
     """Result of adding documents to an existing product.
 
-    `suggestions` holds values found on the new files for fields the product
-    doesn't have yet (e.g. guarantee_years from a guarantee slip). Nothing is
-    changed until the user applies them (PATCH /products/{id}).
+    `suggestions` holds values found on the new files that the product doesn't
+    have yet (e.g. guarantee_years from a guarantee slip, or a compressor cover
+    in `covers`). Nothing is changed until the user applies them
+    (PATCH /products/{id}).
     """
     documents: list[DocumentOut]
     suggestions: dict

@@ -87,17 +87,16 @@ def test_missing_api_key_is_reported(monkeypatch):
 
 def test_questions_only_for_missing_fields_with_llm_wording():
     fields = {"name": "TV", "store": "Croma", "cost": "100.00"}
-    questions = build_questions(fields, {"warranty_years": "How long is the TV's warranty?"})
+    questions = build_questions(fields, {"cover": "How long is the TV's warranty?"})
     assert questions == [
         {"field": "purchase_date", "question": DEFAULT_QUESTIONS["purchase_date"]},
-        {"field": "warranty_years", "question": "How long is the TV's warranty?"},
+        {"field": "cover", "question": "How long is the TV's warranty?"},
     ]
 
 
 def test_questions_fall_back_to_defaults_for_blank_or_long_text():
     questions = build_questions({}, {"name": "  ", "cost": "?" * 500})
-    assert [q["field"] for q in questions] == ["name", "purchase_date", "store", "cost",
-                                               "warranty_years"]
+    assert [q["field"] for q in questions] == ["name", "purchase_date", "store", "cost", "cover"]
     assert questions[0]["question"] == DEFAULT_QUESTIONS["name"]
     assert questions[3]["question"] == DEFAULT_QUESTIONS["cost"]
 
@@ -105,12 +104,12 @@ def test_questions_fall_back_to_defaults_for_blank_or_long_text():
 def test_no_cover_question_when_the_bill_has_a_guarantee():
     fields = {"name": "Mixer", "store": "Vasanth & Co", "cost": "3500",
               "purchase_date": "2026-10-01", "guarantee_years": "1"}
-    assert build_questions(fields, {"warranty_years": "Warranty?"}) == []
+    assert build_questions(fields, {"cover": "Warranty?"}) == []
 
 
 def test_cover_question_mentions_warranty_or_guarantee_by_default():
     question = build_questions({"name": "TV"}, {})[-1]
-    assert question["field"] == "warranty_years"
+    assert question["field"] == "cover"
     assert "warranty or a guarantee" in question["question"]
 
 
@@ -125,3 +124,19 @@ def test_prompt_shares_the_character_budget(monkeypatch):
     monkeypatch.setattr(llm, "MAX_BILL_CHARS", 20)
     prompt = build_prompt([("a.pdf", "A" * 100), ("b.png", "B" * 100)])
     assert prompt.count("A") == 10 and prompt.count("B") == 10
+
+
+def test_clean_fields_keeps_valid_covers_one_by_one():
+    raw = {"name": "AC", "covers": [
+        {"kind": "part", "name": "Compressor", "years": 10},
+        {"kind": "part", "name": "Fan"},                                   # no years or end
+        {"kind": "spaceship", "years": 1},                                 # unknown kind
+        {"kind": "insurance", "start_date": "2026-05-01", "end_date": "2027-04-30",
+         "provider": "Acko", "premium": 9999},
+    ]}
+    assert clean_fields(raw)["covers"] == [
+        {"kind": "part", "name": "Compressor", "years": "10"},
+        {"kind": "insurance", "provider": "Acko", "start_date": "2026-05-01",
+         "end_date": "2027-04-30", "premium": "9999"},
+    ]
+    assert "covers" not in clean_fields({"name": "AC", "covers": [{"kind": "part"}]})

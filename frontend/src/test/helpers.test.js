@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { splitCitations } from "../components/AskBox.jsx";
+import { coverLabel, nextEnding } from "../components/CoverList.jsx";
 import { cleanFields, hiddenFields } from "../components/ProductForm.jsx";
 import { daysUntil, formatDate, guaranteeActive } from "../components/ProductCard.jsx";
 
@@ -47,13 +48,38 @@ describe("splitCitations", () => {
 describe("guaranteeActive", () => {
   const today = new Date(2026, 11, 16);
 
+  const product = (end, status = "active", kind = "guarantee") =>
+    ({ status, covers: [{ kind, end_date: end }] });
+
   it("is true until the last day of the guarantee", () => {
-    expect(guaranteeActive({ guarantee_end_date: "2026-12-16", status: "active" }, today)).toBe(true);
-    expect(guaranteeActive({ guarantee_end_date: "2026-12-15", status: "active" }, today)).toBe(false);
+    expect(guaranteeActive(product("2026-12-16"), today)).toBe(true);
+    expect(guaranteeActive(product("2026-12-15"), today)).toBe(false);
   });
 
-  it("is false without a guarantee or for replaced products", () => {
-    expect(guaranteeActive({ guarantee_end_date: null, status: "active" }, today)).toBe(false);
-    expect(guaranteeActive({ guarantee_end_date: "2027-06-01", status: "replaced" }, today)).toBe(false);
+  it("is false without a guarantee, for other covers, or for replaced products", () => {
+    expect(guaranteeActive({ status: "active", covers: [] }, today)).toBe(false);
+    expect(guaranteeActive(product("2030-01-01", "active", "warranty"), today)).toBe(false);
+    expect(guaranteeActive(product("2027-06-01", "replaced"), today)).toBe(false);
+  });
+});
+
+describe("nextEnding", () => {
+  const today = new Date(2026, 11, 16);
+
+  it("picks the running cover that ends soonest within 30 days", () => {
+    const covers = [
+      { kind: "warranty", name: null, end_date: "2026-12-01" },          // ended
+      { kind: "insurance", name: null, end_date: "2026-12-25" },         // 9 days
+      { kind: "part", name: "Compressor", end_date: "2026-12-20" },      // 4 days
+      { kind: "guarantee", name: null, end_date: "2027-06-01" },         // too far
+    ];
+    expect(nextEnding(covers, 30, today)).toEqual({ cover: covers[2], days: 4 });
+    expect(nextEnding([covers[0], covers[3]], 30, today)).toBeNull();
+  });
+
+  it("labels named covers with their kind", () => {
+    expect(coverLabel({ kind: "part", name: "Compressor" })).toBe("Compressor (part cover)");
+    expect(coverLabel({ kind: "insurance", name: null })).toBe("Insurance");
+    expect(coverLabel({ kind: "insurance", name: "Car insurance" })).toBe("Car insurance");
   });
 });

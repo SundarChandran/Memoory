@@ -217,3 +217,27 @@ export function documentFileUrl(documentId) {
 export function askQuestion(question) {
   return apiFetch("/ask", { method: "POST", json: { question } });
 }
+
+/**
+ * Adds a cover to a product, e.g. this year's car insurance or a compressor cover.
+ * Give `years` (from the purchase date or `start_date`) or an exact `end_date`.
+ *
+ * @param {string} productId
+ * @param {{kind: string, name?: string, provider?: string, policy_number?: string,
+ *   start_date?: string, years?: string, end_date?: string, premium?: string}} cover
+ * @returns {Promise<object>} The product with all its covers.
+ */
+export function addCover(productId, cover) {
+  return apiFetch(`/products/${productId}/covers`, { method: "POST", json: cover });
+}
+
+/**
+ * Removes one cover (e.g. entered by mistake).
+ *
+ * @param {string} productId
+ * @param {string} coverId
+ * @returns {Promise<object>} The product with its remaining covers.
+ */
+export function deleteCover(productId, coverId) {
+  return apiFetch(`/products/${productId}/covers/${coverId}`, { method: "DELETE" });
+}

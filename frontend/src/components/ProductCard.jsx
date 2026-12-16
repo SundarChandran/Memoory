@@ -1,62 +1,64 @@
 import { useState } from "react";
 
 import { attachDocuments, documentFileUrl, updateProduct } from "../api.js";
+import { daysUntil, formatDate } from "../dates.js";
+import CoverList, { coverLabel, nextEnding } from "./CoverList.jsx";
 import { ACCEPT, DOC_TYPE_LABELS, MAX_FILES } from "./UploadBill.jsx";
+
+export { daysUntil, formatDate };
 
 // Labels for fields a later document can fill in (shown as suggestions).
 const SUGGESTION_LABELS = {
   brand: "Brand", model: "Model", serial_number: "Serial number",
   purchase_date: "Purchase date", store: "Store", invoice_number: "Invoice number",
   cost: "Cost (INR)", warranty_years: "Warranty (years)", guarantee_years: "Guarantee (years)",
-  service_center_contact: "Service centre",
+  service_center_contact: "Service centre", covers: "Covers",
 };
+
+/**
+ * One suggestion as text; covers are listed by name and length.
+ *
+ * @param {string} field
+ * @param {unknown} value
+ */
+function suggestionText(field, value) {
+  if (field !== "covers") return String(value);
+  return value.map((c) => `${coverLabel(c)} ${c.years ? `${c.years} years` : `until ${c.end_date}`}`)
+    .join(", ");
+}
 
 // Labels for the field names the backend returns in `missing_fields`.
 const FIELD_LABELS = {
   purchase_date: "purchase date",
   store: "store",
   cost: "cost",
-  warranty_years: "warranty or guarantee", // either one is enough
+  cover: "warranty, guarantee or other cover", // any one is enough
 };
 
 /**
- * Whole days from today until an ISO date ("2027-01-31"). Negative if it has passed.
- *
- * @param {string} isoDate Date from the API.
- * @param {Date} [today] Injected in tests; defaults to now.
- * @returns {number}
- */
-export function daysUntil(isoDate, today = new Date()) {
-  const [y, m, d] = isoDate.split("-").map(Number);
-  const target = Date.UTC(y, m - 1, d);
-  const start = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
-  return Math.round((target - start) / 86_400_000);
-}
-
-/**
- * Formats an ISO date for display, e.g. "31 Jan 2027".
- *
- * @param {string|null} isoDate
- * @returns {string} The date, or "—" when unknown.
- */
-export function formatDate(isoDate) {
-  if (!isoDate) return "—";
-  const [y, m, d] = isoDate.split("-").map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString("en-IN", {
-    day: "numeric", month: "short", year: "numeric",
-  });
-}
-
-/**
- * True while the product's guarantee (replacement cover) is still running.
+ * True while any guarantee cover (replacement) is still running.
  * Replaced products don't show it: their guarantee no longer matters.
  *
- * @param {{guarantee_end_date: string|null, status: string}} product
+ * @param {{covers: object[], status: string}} product
  * @param {Date} [today]
  */
 export function guaranteeActive(product, today = new Date()) {
-  const end = product.guarantee_end_date;
-  return Boolean(end) && product.status !== "replaced" && daysUntil(end, today) >= 0;
+  return activeGuaranteeEnd(product, today) !== null;
+}
+
+/**
+ * End date of the latest-running guarantee, or null if none is running.
+ *
+ * @param {{covers: object[], status: string}} product
+ * @param {Date} [today]
+ */
+function activeGuaranteeEnd(product, today = new Date()) {
+  if (product.status === "replaced") return null;
+  const ends = (product.covers ?? [])
+    .filter((c) => c.kind === "guarantee" && c.end_date && daysUntil(c.end_date, today) >= 0)
+    .map((c) => c.end_date)
+    .sort();
+  return ends.at(-1) ?? null;
 }
 
 /** Green check-circle icon, drawn inline so it needs no image file. */
@@ -129,35 +131,37 @@ export default function ProductCard({ product, onReplace, onChanged }) {
     }
   }
 
-  const { warranty_end_date: warrantyEnd } = product;
-  // Same 30-day window the notifications will use later.
-  const days = warrantyEnd ? daysUntil(warrantyEnd) : null;
-  const expiringSoon = product.status === "active" && days !== null && days >= 0 && days <= 30;
+  // Same 30-day window the notifications will use later. Replaced products don't need it.
+  const ending = product.status === "replaced" ? null : nextEnding(product.covers ?? []);
+  const guaranteeEnd = activeGuaranteeEnd(product);
   const subtitle = [product.brand, product.model].filter(Boolean).join(" ");
 
   return (
     <li className="card">
-      {guaranteeActive(product) && (
+      {guaranteeEnd && (
         <span
           className="guarantee-tick"
           role="img"
-          aria-label={`Guarantee active until ${formatDate(product.guarantee_end_date)}`}
-          title={`Guarantee active until ${formatDate(product.guarantee_end_date)}`}
+          aria-label={`Guarantee active until ${formatDate(guaranteeEnd)}`}
+          title={`Guarantee active until ${formatDate(guaranteeEnd)}`}
         >
           <CheckIcon /> Guarantee
         </span>
       )}
       <div className="card-head">
         <h3>{product.name}</h3>
-        {expiringSoon && <span className="badge warn">Warranty ends in {days} days</span>}
+        {ending && (
+          <span className="badge warn">
+            {coverLabel(ending.cover)} ends {ending.days === 0 ? "today" : `in ${ending.days} days`}
+          </span>
+        )}
         {product.lifespan_exceeded && <span className="badge">Past expected lifespan</span>}
       </div>
       {subtitle && <p className="muted">{subtitle}</p>}
       <dl className="facts">
         <dt>Bought</dt><dd>{formatDate(product.purchase_date)}</dd>
-        <dt>Warranty until</dt><dd>{formatDate(product.warranty_end_date)}</dd>
-        <dt>Guarantee until</dt><dd>{formatDate(product.guarantee_end_date)}</dd>
       </dl>
+      <CoverList product={product} formatDate={formatDate} onChanged={onChanged} />
       {product.missing_fields.length > 0 && (
         <p className="hint">
           Missing: {product.missing_fields.map((f) => FIELD_LABELS[f] ?? f).join(", ")}
@@ -178,7 +182,7 @@ export default function ProductCard({ product, onReplace, onChanged }) {
           <p>Found on the new document:</p>
           <ul>
             {Object.entries(suggestions).map(([field, value]) => (
-              <li key={field}>{SUGGESTION_LABELS[field] ?? field}: {value}</li>
+              <li key={field}>{SUGGESTION_LABELS[field] ?? field}: {suggestionText(field, value)}</li>
             ))}
           </ul>
           <button type="button" className="primary" onClick={applySuggestions} disabled={busy}>Apply</button>

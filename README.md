@@ -52,6 +52,8 @@ The backend applies database migrations automatically on start.
 | GET | `/products/{id}` | One product |
 | PATCH | `/products/{id}` | Update only the fields sent |
 | POST | `/products/{id}/replace` | Mark as replaced |
+| POST | `/products/{id}/covers` | Add a cover (warranty, guarantee, part, insurance, AMC); renewals keep history |
+| DELETE | `/products/{id}/covers/{cover_id}` | Remove a cover |
 | POST | `/documents` | Upload 1–5 files for one product (bill + guarantee slip, PDF/JPG/PNG, max 10 MB each): store, OCR, LLM extraction, questions for missing details |
 | POST | `/documents/confirm` | Save the reviewed details as a product (duplicate check; `?allow_duplicate=true` after "Save anyway") |
 | GET | `/documents/{id}` | One file's status and extracted details |
@@ -70,7 +72,7 @@ Useful commands:
 
 ```bash
 docker compose exec backend python -m app.reindex      # make older documents searchable in Ask
-docker compose exec backend python -m app.seed you@gmail.com            # add 9 sample products (synthetic bills)
+docker compose exec backend python -m app.seed you@gmail.com            # add 10 sample products (synthetic bills)
 docker compose exec backend python -m app.seed you@gmail.com --remove   # remove them again
 docker compose logs -f backend                          # follow backend logs
 docker compose exec backend alembic upgrade head        # run migrations manually
@@ -101,4 +103,4 @@ npm test
 ```
 
 ## Status
-🚧 Login, products, bill upload (OCR + LLM, multiple documents, duplicate check) and Ask (RAG with citations) done. Next: worker + notifications.
+🚧 Login, products with covers (warranty, guarantee, parts, insurance, AMC), bill upload (OCR + LLM, multiple documents, duplicate check) and Ask (RAG with citations) done. Next: worker + notifications.

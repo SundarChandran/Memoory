@@ -69,6 +69,19 @@ Why not the full OAuth redirect flow: we only need identity, not access to Googl
 - **Answer:** Haiku via a forced tool call (`give_answer`: answer, found, source_ids). Sources and the question are wrapped in tags and treated as data. Only from sources; otherwise "not in your documents". Citations to sources we didn't send (e.g. `[S99]`) are removed.
 - No documents → no LLM call (saves cost).
 
+### Note: covers (2026-12-16)
+- Why: a product can have more than one cover (1-year warranty + 10-year compressor), and some covers renew every year (car insurance, AMC). Two fixed columns couldn't hold that.
+- End date: `years` from the start (default: purchase date), recomputed if the purchase date changes; or an exact `end_date` (policies). The API takes one of the two, not both.
+- Status: Active while **any** cover runs. So an AC with an ended warranty but a running compressor cover stays Active; a car stays Active while insured.
+- The card badge warns about the cover that ends soonest (≤ 30 days), e.g. "Car insurance ends in 8 days". The green tick = any running guarantee.
+- The LLM also returns extra covers from documents (parts, insurance with policy dates). Each is validated on its own; bad ones are dropped. A document added later suggests covers the product doesn't have yet.
+- Migration 0004 moved existing warranty/guarantee values into `covers` (tested both ways with data).
+
+### Note: exact vector search (2026-12-16)
+- Found while testing covers: the HNSW index searches all users' vectors and applies `user_id` afterwards, so a user's own chunks could be missed, depending on the planner and dead rows.
+- Fix (migration 0005): no approximate index. Vector search reads only the user's chunks (`user_id` index) and sorts them exactly. Fast at household scale (hundreds of chunks per user).
+- A test fails if an HNSW/IVFFlat index is added back. At much larger scale: pgvector ≥ 0.8 iterative scans or per-user partitioning.
+
 ### Note: duplicate check (2026-12-16)
 - Runs on every save (upload confirm and manual add). Only products with the **same purchase date** are compared; without a date nothing is flagged.
 - Same item = brands don't conflict, and model numbers match (if both known) or names are very similar (normalized, ≥ 0.8 similarity or one contains the other).
@@ -85,25 +98,26 @@ The backend talks plain **S3 API through boto3**, so the storage provider can ch
 
 **Product → Documents (one-to-many).** A product can have a bill, a warranty card, an extended warranty and service reports.
 
+**Product → Covers (one-to-many).** Every cover lives in the `covers` table: kind (warranty, guarantee, extended_warranty, part, insurance, amc), optional name ("Compressor"), provider, policy number, start date, years **or** an exact end date, premium. A renewal is a new row; old rows stay as history.
+
 ### Product fields
 - name, brand, model, serial_number, category
 - purchase_date, store (where purchased), invoice_number
 - cost, discount
-- warranty_years, guarantee_years
+- covers (see above). `warranty_years` / `guarantee_years` remain as **shortcuts**: the form and the LLM set the main (unnamed) warranty / guarantee cover with them, and the API returns them read from those covers.
   - Guarantee = replacement; Warranty = repair (as commonly used in India)
-- warranty_end_date, guarantee_end_date (computed)
 - lifespan_years (LLM-estimated by category, user can override)
 - service_center_contact
 - status, flags (see below)
 
 ### Status (one at a time)
-- `active`: warranty or guarantee still valid
-- `warranty_expired`: shown on the Archive page
+- `active`: any cover still running (or end dates unknown)
+- `warranty_expired`: every cover has ended; shown on the Archive page
 - `replaced`: user clicked "Replaced"; hidden from the main views but still accessible
 
 ### Flags (independent of status)
 - `lifespan_exceeded`: **danger** highlight. Shown even when the product is archived, because it is still in use past its safe lifespan.
-- `missing_fields`: the user skipped required details
+- `missing_fields`: the user skipped required details (`cover` = no cover of any kind)
 
 ## 4. Pages
 - **Active**: products under warranty or guarantee

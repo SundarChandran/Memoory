@@ -73,6 +73,16 @@ class ExtractionStatus(str, enum.Enum):
     failed = "failed"
 
 
+class CoverKind(str, enum.Enum):
+    """What a cover is. One product can have many covers."""
+    warranty = "warranty"                    # free repair, from the maker
+    guarantee = "guarantee"                  # replacement
+    extended_warranty = "extended_warranty"  # bought separately, after the maker's warranty
+    part = "part"                            # one part only, e.g. "Compressor" for 10 years
+    insurance = "insurance"                  # e.g. car insurance; renewed every year
+    amc = "amc"                              # annual maintenance contract (e.g. AC service)
+
+
 class EventType(str, enum.Enum):
     """Notification types the worker can create."""
     warranty_expiring = "warranty_expiring"
@@ -127,11 +137,7 @@ class Product(TimestampMixin, Base):
     discount: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     currency: Mapped[str] = mapped_column(String(3), default="INR", server_default="INR")
 
-    # Coverage. Guarantee = replacement, warranty = repair.
-    warranty_years: Mapped[Decimal | None] = mapped_column(Numeric(4, 1))
-    guarantee_years: Mapped[Decimal | None] = mapped_column(Numeric(4, 1))
-    warranty_end_date: Mapped[date | None] = mapped_column(Date, index=True)
-    guarantee_end_date: Mapped[date | None] = mapped_column(Date, index=True)
+    # Coverage lives in the `covers` table (warranty, guarantee, insurance, ...).
     service_center_contact: Mapped[str | None] = mapped_column(Text)
 
     # Safe-usage lifespan
@@ -157,6 +163,73 @@ class Product(TimestampMixin, Base):
     user: Mapped[User] = relationship(back_populates="products")
     documents: Mapped[list["Document"]] = relationship(
         back_populates="product", passive_deletes=True)
+    # delete-orphan: removing a cover from this list deletes its row.
+    covers: Mapped[list["Cover"]] = relationship(
+        back_populates="product", cascade="all, delete-orphan", passive_deletes=True,
+        order_by="Cover.created_at")
+
+    def main_cover(self, kind: "CoverKind") -> "Cover | None":
+        """The product's own warranty or guarantee: the unnamed cover of that kind.
+
+        Named covers (e.g. a "Compressor" part cover) are extra covers.
+        """
+        return next((c for c in self.covers if c.kind == kind and not c.name), None)
+
+    # Read-only shortcuts, so the API and the UI can still show "warranty until".
+    @property
+    def warranty_years(self) -> Decimal | None:
+        """Years of the main warranty, if any."""
+        cover = self.main_cover(CoverKind.warranty)
+        return cover.years if cover else None
+
+    @property
+    def warranty_end_date(self) -> date | None:
+        """End of the main warranty, if known."""
+        cover = self.main_cover(CoverKind.warranty)
+        return cover.end_date if cover else None
+
+    @property
+    def guarantee_years(self) -> Decimal | None:
+        """Years of the main guarantee, if any."""
+        cover = self.main_cover(CoverKind.guarantee)
+        return cover.years if cover else None
+
+    @property
+    def guarantee_end_date(self) -> date | None:
+        """End of the main guarantee, if known."""
+        cover = self.main_cover(CoverKind.guarantee)
+        return cover.end_date if cover else None
+
+
+class Cover(TimestampMixin, Base):
+    """One cover of a product: warranty, guarantee, a part, insurance, AMC, ...
+
+    The end date comes from one of two places:
+    - `years` set: end = start + years (start defaults to the purchase date).
+      Recomputed by `refresh_derived`, e.g. if the purchase date changes.
+    - `years` empty: `end_date` is entered as-is (insurance policies have
+      exact dates on the policy schedule).
+
+    A renewal (e.g. next year's insurance) is a new row; old rows stay as history.
+    """
+    __tablename__ = "covers"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    product_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), index=True)
+
+    kind: Mapped[CoverKind] = mapped_column(_enum(CoverKind, "cover_kind"))
+    name: Mapped[str | None] = mapped_column(String(120))        # e.g. "Compressor"
+    provider: Mapped[str | None] = mapped_column(String(120))    # e.g. insurer
+    policy_number: Mapped[str | None] = mapped_column(String(120))
+    start_date: Mapped[date | None] = mapped_column(Date)        # None = purchase date
+    years: Mapped[Decimal | None] = mapped_column(Numeric(4, 1))
+    end_date: Mapped[date | None] = mapped_column(Date, index=True)  # notifications query this
+    premium: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+
+    product: Mapped[Product] = relationship(back_populates="covers")
 
 
 class Document(TimestampMixin, Base):
@@ -196,11 +269,10 @@ class DocumentChunk(TimestampMixin, Base):
     __tablename__ = "document_chunks"
     __table_args__ = (
         UniqueConstraint("document_id", "chunk_index"),
-        Index(
-            "ix_document_chunks_embedding_hnsw", "embedding",
-            postgresql_using="hnsw",
-            postgresql_ops={"embedding": "vector_cosine_ops"},
-        ),
+        # No HNSW index on purpose (dropped in migration 0005): HNSW finds the
+        # nearest chunks across ALL users, then filters by user_id, so a user's
+        # own chunks can be missed. Each user has only hundreds of chunks, so an
+        # exact search over their rows (user_id index) is fast and always right.
         # Keyword search (migration 0003): same expression as app/rag.py uses.
         Index("ix_document_chunks_content_fts", text("to_tsvector('english', content)"),
               postgresql_using="gin"),
