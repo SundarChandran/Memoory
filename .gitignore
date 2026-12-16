@@ -242,3 +242,6 @@ kubeconfig*
 
 # --- Deploy: per-install settings on the VM ---
 deploy/k8s/site.env
+
+# Written by deploy.sh (image tag overlay)
+deploy/.release/

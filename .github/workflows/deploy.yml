@@ -1,0 +1,107 @@
+# Deploy to the Oracle Cloud VM after the images for a main commit are published.
+#
+#   push to main -> CI -> Publish images (:<sha>) -> this workflow -> VM runs that sha
+#
+# It connects over SSH with a deploy key that can only run
+# deploy/scripts/remote-deploy.sh <sha> (see deploy/README.md, "Automatic deploys").
+#
+# Settings > Environments > "production":
+#   secrets:   DEPLOY_SSH_KEY      private deploy key (from setup-deploy-key.sh)
+#              DEPLOY_KNOWN_HOSTS  the VM's SSH host key line (from the same script)
+#   variables: DEPLOY_HOST         the VM's public IP
+#              DEPLOY_URL          https://memoory.duckdns.org
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [Publish images]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:            # manual run: redeploy, or roll back to an older commit
+    inputs:
+      sha:
+        description: "Commit to deploy (full sha). Empty = current main."
+        required: false
+
+permissions:
+  contents: read
+
+# One deploy at a time, in order; never cancel one half-way.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to production
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: production
+      url: ${{ vars.DEPLOY_URL }}
+    env:
+      SHA: ${{ inputs.sha || github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - name: Check settings
+        env:
+          HAS_KEY: ${{ secrets.DEPLOY_SSH_KEY != '' }}
+          HAS_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS != '' }}
+        run: |
+          missing=""
+          [ "$HAS_KEY" = "true" ]   || missing="$missing DEPLOY_SSH_KEY"
+          [ "$HAS_HOSTS" = "true" ] || missing="$missing DEPLOY_KNOWN_HOSTS"
+          [ -n "${{ vars.DEPLOY_HOST }}" ] || missing="$missing DEPLOY_HOST"
+          [ -n "${{ vars.DEPLOY_URL }}" ]  || missing="$missing DEPLOY_URL"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing in the production environment:$missing (see deploy/README.md)"
+            exit 1
+          fi
+          if ! printf '%s' "$SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::Not a full commit sha: $SHA"
+            exit 1
+          fi
+
+      # Publish can finish "successfully" with its jobs skipped (e.g. CI failed),
+      # so make sure this commit's images really exist before touching the VM.
+      - name: Images for this commit exist
+        run: |
+          for service in backend frontend; do
+            image="ghcr.io/sundarchandran/memoory-$service:$SHA"
+            docker manifest inspect "$image" > /dev/null \
+              || { echo "::error::$image not found (did Publish images run for this commit?)"; exit 1; }
+            echo "found $image"
+          done
+
+      # Pinned host key: SSH refuses to talk to anything pretending to be the VM.
+      - name: Set up SSH
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts && chmod 600 ~/.ssh/known_hosts
+
+      # The VM checks the sha is on main, checks it out and runs deploy.sh with
+      # the images tagged with it. The old version keeps serving until the new
+      # one is ready.
+      - name: Deploy ${{ env.SHA }}
+        run: |
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes \
+            -o ServerAliveInterval=30 "ubuntu@${{ vars.DEPLOY_HOST }}" "$SHA"
+
+      # From the outside, like a user: HTTPS works and the API reports Postgres
+      # and storage as ok.
+      - name: Check the live site
+        run: |
+          for i in $(seq 1 12); do
+            if curl -fsS "${{ vars.DEPLOY_URL }}/api/health/ready"; then echo; exit 0; fi
+            sleep 10
+          done
+          echo "::error::${{ vars.DEPLOY_URL }}/api/health/ready did not answer OK"
+          exit 1
+
+      - name: Remove the key from the runner
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
