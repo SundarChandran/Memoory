@@ -1,0 +1,125 @@
+# CI: runs on every pull request and on every push to main.
+# Three jobs in parallel; a PR can be merged only when all three are green
+# (once branch protection is switched on, see README).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# A new push to the same branch cancels the run that's still going.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Read-only token: CI only reads the code, it never writes to the repo.
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend (lint, migrations, tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    # A real Postgres + pgvector next to the job, like docker compose locally.
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: memoory
+          POSTGRES_PASSWORD: ci-only-password   # throwaway DB, exists only during this job
+          POSTGRES_DB: memoory
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U memoory -d memoory"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql+psycopg://memoory:ci-only-password@localhost:5432/memoory
+      REQUIRE_DB: "1"            # database tests must run, never be skipped
+      EMBEDDING_WARMUP: "false"  # tests use a fake embedder; don't download the model
+      ANTHROPIC_API_KEY: ""      # tests mock the LLM; CI never calls the paid API
+
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"   # same as the Docker image
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+
+      - name: Install Tesseract (OCR tests read real images)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr
+
+      - name: Install Python packages
+        run: pip install -r requirements-dev.txt
+
+      - name: Lint (ruff)
+        run: ruff check .
+
+      - name: Migrations up
+        run: alembic upgrade head
+
+      - name: Models and migrations match
+        run: alembic check
+
+      - name: Tests
+        run: pytest -q
+
+      - name: Migrations down and up again
+        run: alembic downgrade base && alembic upgrade head
+
+  frontend:
+    name: Frontend (tests, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22         # same as the Docker image
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install (exact versions from package-lock.json)
+        run: npm ci
+
+      - name: Tests
+        run: npm test
+
+      - name: Production build
+        run: npm run build
+
+  docker:
+    name: Docker image (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      # Build only (no push). Layers are cached between runs, so an unchanged
+      # requirements.txt doesn't reinstall packages or re-download the model.
+      - name: Build ${{ matrix.service }}
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.service }}
+          push: false
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
