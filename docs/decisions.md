@@ -192,7 +192,12 @@ The backend talks plain **S3 API through boto3**, so the storage provider can ch
 - **k3s, not plain Docker Compose:** real Kubernetes objects (Deployments, StatefulSets, CronJob, Ingress, NetworkPolicy) in one small binary. Traefik (ingress) and local-path storage come built in.
 - **Kustomize, not Helm:** plain YAML files plus one `kustomization.yaml`; nothing to template, easy to read. Per-install values (domain, Google client id) come from `site.env` (not in Git).
 - **HTTPS:** cert-manager + Let's Encrypt (http-01), renewed automatically. A DuckDNS name points at the reserved public IP.
-- **Data:** Postgres and SeaweedFS are StatefulSets with their own volumes on the VM disk. Backups come in the next PR.
+- **Data:** Postgres and SeaweedFS are StatefulSets with their own volumes on the VM disk.
+- **Backups:**
+  - A CronJob runs `pg_dump -Fc` at 02:30 IST, checks the dump with `pg_restore --list`, and keeps 7.
+  - `restore-db.sh` stops writers, saves a safety copy, then runs `pg_restore --clean --single-transaction`.
+  - CI runs the same script and flags against a real Postgres.
+  - Limit: the dumps sit on the same disk, so copy them off the VM by hand. Bill files aren't included.
 - **Migrations:** an init container (`alembic upgrade head`) runs before the API starts, so a deploy never serves a schema the code doesn't expect.
 - **Worker:** a CronJob (`timeZone: Asia/Kolkata`, 08:00) runs `app.worker --once` and exits, instead of a pod sleeping all day.
 - **Security:**

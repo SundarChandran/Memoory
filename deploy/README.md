@@ -6,6 +6,7 @@ Internet ─► Oracle Security List (22, 80, 443) ─► VM firewall (iptables)
         ─► frontend (nginx) ── /api/* ──► backend (FastAPI) ──► postgres (pgvector)
                                                          └──► storage (SeaweedFS S3)
            worker: CronJob, daily 08:00 IST ──────────────────► postgres / storage
+           postgres-backup: CronJob, daily 02:30 IST ─────────► postgres → backups volume
 ```
 
 | File | What it is |
@@ -14,6 +15,7 @@ Internet ─► Oracle Security List (22, 80, 443) ─► VM firewall (iptables)
 | `k8s/postgres.yaml`, `k8s/storage.yaml` | StatefulSets with their own disks (data survives restarts) |
 | `k8s/backend.yaml` | API; an init container runs the migrations before it starts |
 | `k8s/worker.yaml` | CronJob: `python -m app.worker --once` at 08:00 Asia/Kolkata |
+| `k8s/backup.yaml`, `k8s/backup.sh` | CronJob: `pg_dump` at 02:30 IST to its own volume, keeps the last 7 |
 | `k8s/frontend.yaml` | nginx serving the app, forwarding `/api` to the backend |
 | `k8s/ingress.yaml` | Public entry: your domain, HTTPS certificate, http → https redirect |
 | `k8s/network-policies.yaml` | Pod firewall: only frontend → backend → database paths are open |
@@ -23,6 +25,7 @@ Internet ─► Oracle Security List (22, 80, 443) ─► VM firewall (iptables)
 | `scripts/setup-vm.sh` | One-time VM setup: firewall, k3s, cert-manager |
 | `scripts/create-secrets.sh` | Generates the passwords, asks for the API key, stores them in the cluster |
 | `scripts/deploy.sh` | Applies the manifests and waits until everything is up |
+| `scripts/restore-db.sh` | Lists the backups, or restores one (with a safety copy first) |
 
 Secrets never touch Git: they're generated on the VM and live only in the
 `memoory-secrets` Secret.
@@ -68,6 +71,32 @@ Then open `https://<your domain>`.
 cd ~/Memoory && git pull && ./deploy/scripts/deploy.sh
 ```
 (The deploy workflow in the next PR will do this from GitHub.)
+
+## Backups
+Every night at 02:30 IST the `postgres-backup` CronJob writes
+`memoory-<UTC date-time>.dump` (pg_dump, custom format) to the `backups`
+volume and keeps the newest 7. Each dump is checked with `pg_restore --list`
+before it counts.
+
+```bash
+kubectl -n memoory create job --from=cronjob/postgres-backup backup-now   # back up now
+./deploy/scripts/restore-db.sh                                            # list backups
+./deploy/scripts/restore-db.sh memoory-20261216-210000.dump               # restore one
+```
+
+The restore asks you to type `RESTORE`, stops the backend, saves the current
+data as `pre-restore-<time>.dump`, restores, and starts the backend again.
+Remove `pre-restore-*` dumps yourself when you no longer need them.
+
+**Off the VM:** the backups sit on the VM's disk, so they cover mistakes, not a
+lost VM. Copy one to your laptop now and then:
+```bash
+# on the VM
+kubectl -n memoory cp postgres-0:/backups/memoory-20261216-210000.dump ~/memoory.dump
+# on your laptop
+scp -i ~/path/to/ssh-key.key ubuntu@<PUBLIC_IP>:~/memoory.dump .
+```
+Bill files (SeaweedFS) aren't in these dumps.
 
 ## Useful commands
 ```bash
