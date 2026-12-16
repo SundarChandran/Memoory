@@ -1,10 +1,11 @@
 # Firewall rules between pods (k3s enforces NetworkPolicy out of the box).
 # Default: nothing may connect to any pod in this namespace. Then each rule
 # opens one path:
-#   internet -> Traefik -> frontend -> backend -> Postgres / storage
+#   internet -> Traefik -> frontend -> backend -> Postgres / storage / Ollama
 #                                      worker  -> Postgres / storage
 # So even if the frontend were compromised, it couldn't reach the database.
-# Outgoing traffic (Claude API, Google sign-in, DNS) is not restricted.
+# Outgoing traffic (Claude API, Google sign-in, DNS, Ollama's model download)
+# is not restricted.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -109,3 +110,21 @@ spec:
               memoory/db-client: "true"
       ports:
         - port: 8333
+---
+# backend -> Ollama (only the backend calls the LLM; the worker doesn't)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ollama-from-backend
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: ollama
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: backend
+      ports:
+        - port: 11434

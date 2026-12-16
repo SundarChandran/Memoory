@@ -16,6 +16,7 @@ resources:
   - config.yaml
   - postgres.yaml
   - storage.yaml
+  - ollama.yaml
   - backend.yaml
   - worker.yaml
   - backup.yaml

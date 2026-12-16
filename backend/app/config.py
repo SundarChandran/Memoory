@@ -24,10 +24,16 @@ class Settings(BaseSettings):
     session_ttl_minutes: int = 60 * 24 * 7
     cookie_secure: bool = False  # True in production (HTTPS only)
 
-    # LLM Gateway. Claude Haiku extracts bill fields; Ollama fallback comes later.
+    # LLM Gateway. Claude Haiku reads bills and answers questions.
     anthropic_api_key: str = ""  # secret: only in your local .env / a k8s Secret
     llm_model: str = "claude-haiku-5-5"
     llm_timeout_seconds: float = 30
+
+    # Fallback when Claude fails: a small open model served by Ollama.
+    # Empty URL = no fallback. Locally: docker compose --profile ollama up.
+    ollama_url: str = ""                 # e.g. http://ollama:11434
+    ollama_model: str = "qwen2.5:3b"     # ~2 GB, runs on CPU, good at JSON output
+    ollama_timeout_seconds: float = 180  # CPU-only: a full bill takes 1-2 minutes
 
     # RAG: local embedding model (ONNX via fastembed, runs on CPU, no API cost).
     embedding_model: str = "BAAI/bge-small-en-v1.5"

@@ -42,6 +42,8 @@ The backend applies database migrations automatically on start.
 
 **Bill reading (LLM):** create an API key in the [Claude Console](https://platform.claude.com) (Settings → API keys) and put it in `.env` as `ANTHROPIC_API_KEY`. Without it, uploads still work but you fill in the details yourself.
 
+**Fallback LLM (optional):** `docker compose --profile ollama up` also starts Ollama (downloads a ~2 GB model once). Set `OLLAMA_URL=http://ollama:11434` in `.env`, and when Claude fails (or there's no API key), bills are read and questions answered by the local model instead.
+
 ### API so far
 
 | Method | Path | What |
@@ -119,7 +121,7 @@ npm test
 | Deploy files | `shellcheck` on the scripts, manifests render (`kubectl kustomize`) and pass the Kubernetes schemas (`kubeconform`), third-party images have arm64 builds, pinned SeaweedFS starts, backup/restore round trip against a real Postgres |
 | Docker | both production images build and pass a smoke test (backend: imports, Tesseract, embedding model works offline; frontend: nginx serves the app, `config.js`, headers, rejects a bad setting) |
 
-CI never calls the Anthropic API (tests mock the LLM) and never downloads the embedding model in tests.
+CI never calls the Anthropic API (tests mock the LLM; one job runs a real Ollama with a tiny model) and never downloads the embedding model in tests.
 
 **Images:** after CI passes on `main`, `.github/workflows/publish.yml` pushes multi-arch (amd64 + arm64) images to GitHub Container Registry: `ghcr.io/sundarchandran/memoory-backend` and `memoory-frontend`, tagged with the commit SHA and `latest`. Each architecture is built natively on its own GitHub runner.
 
@@ -134,4 +136,4 @@ CI never calls the Anthropic API (tests mock the LLM) and never downloads the em
 One Oracle Cloud Always Free ARM VM running k3s (single-node Kubernetes), HTTPS from Let's Encrypt. Step by step: [deploy/README.md](deploy/README.md).
 
 ## Status
-🚧 Login, products with covers (warranty, guarantee, parts, insurance, AMC), bill upload (OCR + LLM, multiple documents, duplicate check) and Ask (RAG with citations) done. Daily worker + notifications (YAML rules) done. CI (GitHub Actions) done. Kubernetes manifests for k3s on Oracle Cloud done. Live at https://memoory.duckdns.org (k3s on Oracle Cloud), nightly database backups, automatic deploys from `main`. Next: Ollama fallback, MCP server, A2A agents.
+🚧 Login, products with covers (warranty, guarantee, parts, insurance, AMC), bill upload (OCR + LLM, multiple documents, duplicate check) and Ask (RAG with citations) done. Daily worker + notifications (YAML rules) done. CI (GitHub Actions) done. Kubernetes manifests for k3s on Oracle Cloud done. Live at https://memoory.duckdns.org (k3s on Oracle Cloud), nightly database backups, automatic deploys from `main`. Ollama fallback LLM done. Next: MCP server, A2A agents.
