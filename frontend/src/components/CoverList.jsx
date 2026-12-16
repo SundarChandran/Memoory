@@ -48,6 +48,7 @@ export function nextEnding(covers, days = 30, today = new Date()) {
 /**
  * The product's covers (warranty, guarantee, parts, insurance, AMC) with end
  * dates, plus "Add cover" and remove buttons. Ended covers stay as history.
+ * Collapsed by default ("Covers (3)"); the card already shows the key date.
  *
  * @param {{
  *   product: object,
@@ -93,7 +94,8 @@ export default function CoverList({ product, formatDate, onChanged }) {
   }
 
   return (
-    <div className="covers">
+    <details className="covers" open={adding || undefined}>
+      <summary>Covers ({covers.length})</summary>
       {covers.length > 0 && (
         <ul aria-label="Covers">
           {covers.map((c) => {
@@ -145,6 +147,6 @@ export default function CoverList({ product, formatDate, onChanged }) {
           <button type="button" className="link" onClick={() => setAdding(true)}>+ Add cover</button>
         </>
       )}
-    </div>
+    </details>
   );
 }

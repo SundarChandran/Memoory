@@ -323,6 +323,28 @@ describe("App", () => {
       kind: "insurance", provider: "ICICI Lombard", start_date: "2027-01-01", end_date: "2027-12-31",
     });
   });
+
+  it("All tab lists every product and labels archived and replaced ones", async () => {
+    const fetchMock = mockBackend({
+      "GET /auth/me": [200, USER],
+      "GET /products?status=active": [200, [PRODUCT]],
+      "GET /products": [200, [
+        PRODUCT,
+        { ...PRODUCT, id: "p2", name: "Old Laptop", status: "warranty_expired",
+          covers: [{ id: "c2", kind: "warranty", name: null, end_date: "2025-08-16" }] },
+        { ...PRODUCT, id: "p3", name: "Old Phone", status: "replaced", replaced_at: "2026-10-05T10:00:00Z" },
+      ]],
+    });
+    render(<App />);
+    expect(await screen.findByText("Expires on")).toBeInTheDocument();   // one date on the Active card
+
+    await userEvent.click(screen.getByRole("button", { name: "All" }));
+    const laptop = (await screen.findByText("Old Laptop")).closest("li");
+    expect(laptop).toHaveTextContent("Archive");
+    expect(laptop).toHaveTextContent("Expired on");
+    expect(screen.getByText("Old Phone").closest("li")).toHaveTextContent("Replaced on");
+    expect(fetchMock.mock.calls.some(([url]) => url.endsWith("/products"))).toBe(true);
+  });
 });
 
 /**
