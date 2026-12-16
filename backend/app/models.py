@@ -20,6 +20,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -178,6 +179,10 @@ class Document(TimestampMixin, Base):
     extraction_status: Mapped[ExtractionStatus] = mapped_column(
         _enum(ExtractionStatus, "extraction_status"),
         default=ExtractionStatus.uploaded, server_default=ExtractionStatus.uploaded.value)
+    # LLM result waiting for review: {"fields": {...}, "questions": [{field, question}]}.
+    extracted: Mapped[dict | None] = mapped_column(JSONB)
+    # Readable reason when extraction_status is "failed".
+    error: Mapped[str | None] = mapped_column(Text)
 
     product: Mapped[Product | None] = relationship(back_populates="documents")
     chunks: Mapped[list["DocumentChunk"]] = relationship(

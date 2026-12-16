@@ -114,3 +114,29 @@ export function createProduct(fields) {
 export function replaceProduct(id) {
   return apiFetch(`/products/${id}/replace`, { method: "POST" });
 }
+
+/**
+ * Uploads a bill (PDF, JPG or PNG). The backend stores it, reads it (OCR) and
+ * asks the LLM for the product details. Takes a few seconds.
+ *
+ * @param {File} file The file the user picked.
+ * @returns {Promise<{id: string, extraction_status: "review"|"failed", error: string|null,
+ *   fields: object, questions: {field: string, question: string}[]}>}
+ */
+export function uploadDocument(file) {
+  const form = new FormData();
+  form.append("file", file);
+  // No Content-Type header: the browser sets multipart/form-data with the boundary.
+  return apiFetch("/documents", { method: "POST", body: form });
+}
+
+/**
+ * Saves the reviewed bill details as a product and links the bill to it.
+ *
+ * @param {string} documentId Id from `uploadDocument`.
+ * @param {object} fields What the user checked, edited and answered.
+ * @returns {Promise<object>} The new product.
+ */
+export function confirmDocument(documentId, fields) {
+  return apiFetch(`/documents/${documentId}/confirm`, { method: "POST", json: fields });
+}

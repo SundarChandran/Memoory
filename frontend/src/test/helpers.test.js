@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { cleanFields } from "../components/AddProductForm.jsx";
+import { cleanFields } from "../components/ProductForm.jsx";
 import { daysUntil, formatDate } from "../components/ProductCard.jsx";
 
 describe("daysUntil", () => {

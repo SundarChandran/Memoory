@@ -48,6 +48,17 @@ Why not the full OAuth redirect flow: we only need identity, not access to Googl
 - Tests: Vitest + Testing Library with `fetch` and the Google button mocked; no network needed.
 - Dev image runs the Vite dev server; the production image (static build on nginx) comes with deployment.
 
+### Note: bill upload and extraction (2026-12-16)
+- `POST /documents` checks the file (PDF/JPG/PNG by its first bytes, max 10 MB), stores it in S3 under `<user id>/<document id>/<name>`, then runs OCR and the LLM. It runs inside the request for now (about 3–5 s); the YAML worker takes it over later.
+- OCR (`app/ocr.py`): a PDF's text layer is read directly; scanned PDFs (first 3 pages) and photos go through Tesseract.
+- LLM Gateway (`app/llm.py`): Claude Haiku with a forced tool call (`save_bill_details`), so the answer is always JSON. The bill text is wrapped in `<bill_text>` and the prompt says it is data, not instructions (prompt-injection guard).
+- Every LLM value is validated with the same Pydantic rules as user input. A bad value is dropped, not saved, and becomes a question.
+- The backend decides *which* fields are missing; the LLM only writes the question text (with a default if its text is unusable).
+- Cover rule: Indian products have a warranty, a guarantee, or both. Cover counts as missing only when **both** are empty, so a guarantee-only bill gets no warranty question. 0 years is a valid answer ("no cover").
+- Questions appear on the review form for now. The chat-style fill-in (section 5, step 4) comes with the Extractor agent and MCP tools.
+- Nothing becomes a product until the user presses Save (`POST /documents/{id}/confirm`). A failed read still lets the user fill the form by hand.
+- The bill text is never logged.
+
 ### Note: why SeaweedFS instead of MinIO (2026-12-13)
 MinIO removed its free images from Docker Hub and quay.io in 2026, so `minio/minio` can no longer be pulled.
 We replaced it with **SeaweedFS** (Apache 2.0, actively maintained, one container).
