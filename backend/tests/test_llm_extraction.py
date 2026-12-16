@@ -1,10 +1,13 @@
-"""LLM Gateway and question tests. The Anthropic API is always mocked."""
+"""LLM Gateway and question tests. Claude and Ollama are always mocked here
+(test_ollama_live.py talks to a real Ollama in CI)."""
+import json
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import anthropic
 import httpx
 import pytest
+import requests
 
 from app import llm
 from app.extraction import DEFAULT_QUESTIONS, build_questions
@@ -140,3 +143,89 @@ def test_clean_fields_keeps_valid_covers_one_by_one():
          "end_date": "2027-04-30", "premium": "9999"},
     ]
     assert "covers" not in clean_fields({"name": "AC", "covers": [{"kind": "part"}]})
+
+
+# ---------- Ollama fallback ----------
+
+OLLAMA_URL = "http://ollama:11434"
+
+
+def ollama_reply(content: str, status: int = 200) -> MagicMock:
+    """Shape of a requests.Response from Ollama's /api/chat (stream off)."""
+    response = MagicMock(status_code=status)
+    response.json.return_value = {"message": {"role": "assistant", "content": content}}
+    response.raise_for_status.side_effect = (
+        None if status < 400 else requests.HTTPError(f"{status} error"))
+    return response
+
+
+@pytest.fixture
+def fake_ollama(monkeypatch):
+    """Turn the fallback on and catch the HTTP call to Ollama."""
+    monkeypatch.setattr(llm.settings, "ollama_url", OLLAMA_URL)
+    with patch.object(llm.requests, "post") as post:
+        yield post
+
+
+def claude_down(fake_client):
+    request = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
+    fake_client.messages.create.side_effect = anthropic.APIConnectionError(request=request)
+
+
+def test_claude_down_falls_back_to_ollama_with_the_same_schema(fake_client, fake_ollama):
+    claude_down(fake_client)
+    fake_ollama.return_value = ollama_reply(json.dumps({
+        "name": "LG Washer", "cost": 45999, "purchase_date": "2026-11-02", "store": None,
+        "warranty_years": 2, "questions": {"store": "Where did you buy it?"},
+        "documents": [{"index": 0, "doc_type": "bill"}],
+    }))
+    result = extract_bill([("bill.pdf", "bill text")])
+
+    # Same validation as Claude's answer: empty store dropped, numbers as strings.
+    assert result.fields == {"name": "LG Washer", "cost": "45999",
+                             "purchase_date": "2026-11-02", "warranty_years": "2"}
+    assert result.questions == {"store": "Where did you buy it?"}
+    url, = fake_ollama.call_args.args
+    payload = fake_ollama.call_args.kwargs["json"]
+    assert url == f"{OLLAMA_URL}/api/chat"
+    assert payload["format"] == llm.BILL_TOOL["input_schema"]   # constrained to the tool's schema
+    assert payload["stream"] is False and payload["options"]["temperature"] == 0
+    assert '<document index="0" filename="bill.pdf">' in payload["messages"][1]["content"]
+
+
+def test_no_api_key_uses_ollama_alone(monkeypatch, fake_ollama):
+    monkeypatch.setattr(llm.settings, "anthropic_api_key", "")
+    fake_ollama.return_value = ollama_reply('{"answer": "Yes [S1].", "found": true, "source_ids": ["S1"]}')
+    answer = llm.answer_question("Is it covered?", [("S1", "Warranty ends 2028")], "2026-12-16")
+    assert answer == llm.LLMAnswer(answer="Yes [S1].", found=True, source_ids=["S1"])
+    assert fake_ollama.call_args.kwargs["json"]["format"] == llm.ANSWER_TOOL["input_schema"]
+
+
+def test_claude_working_never_calls_ollama(fake_client, fake_ollama):
+    fake_client.messages.create.return_value = fake_response({"name": "TV", "documents": [],
+                                                              "questions": {}})
+    assert extract_bill([("bill.pdf", "text")]).fields == {"name": "TV"}
+    fake_ollama.assert_not_called()
+
+
+@pytest.mark.parametrize("failure", [
+    requests.ConnectionError("refused"),   # Ollama not running
+    requests.Timeout("slow"),              # CPU too slow for the timeout
+])
+def test_both_down_is_one_friendly_error(fake_client, fake_ollama, failure):
+    claude_down(fake_client)
+    fake_ollama.side_effect = failure
+    with pytest.raises(LLMError, match="unavailable right now"):
+        extract_bill([("bill.pdf", "bill text")])
+
+
+@pytest.mark.parametrize("reply", [
+    ollama_reply("not json"),
+    ollama_reply('["a list", "not an object"]'),
+    ollama_reply("{}", status=404),        # model not pulled yet
+])
+def test_bad_ollama_reply_is_an_error(fake_client, fake_ollama, reply):
+    claude_down(fake_client)
+    fake_ollama.return_value = reply
+    with pytest.raises(LLMError):
+        extract_bill([("bill.pdf", "bill text")])

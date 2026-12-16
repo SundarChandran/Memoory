@@ -1,17 +1,27 @@
 """LLM Gateway: the only place the backend calls an LLM.
 
-Every LLM call goes through this file, so switching models, adding the
-Ollama fallback (later PR) or adding logging/cost limits happens in one place.
+Every LLM call goes through this file, so switching models, the Ollama
+fallback, logging and cost limits all live in one place.
+
+Providers, tried in order (see `call_tool`):
+1. Claude Haiku (paid API, best quality).
+2. Ollama (a small open model on our own server, free) when OLLAMA_URL is set.
+   Used when Claude can't answer: no API key, API down, rate-limited, timeout.
+Both get the same prompt and the same JSON schema, and both answers go
+through the same Pydantic validation, so the rest of the app doesn't care
+which model answered.
 
 Bill extraction uses "tool use" to get structured output: we describe one tool,
 `save_bill_details`, with a JSON schema and force Claude to call it. Claude's
 answer is then a JSON object, not free text. We still validate it with
 Pydantic, because the model can return a wrong type or an invalid value.
 """
+import json
 import logging
 from dataclasses import dataclass, field
 
 import anthropic
+import requests
 from pydantic import Field, ValidationError
 
 from app.config import settings
@@ -22,6 +32,9 @@ log = logging.getLogger("memoory.llm")
 
 MAX_BILL_CHARS = 12_000   # total for all documents; caps cost per call
 MAX_OUTPUT_TOKENS = 1024
+# Ollama context window. Its default (4096) is too small: a full bill prompt
+# (12,000 chars ~ 4,000 tokens) + system prompt + schema needs about 6,000.
+OLLAMA_CONTEXT_TOKENS = 8192
 
 SYSTEM_PROMPT = """You read Indian shop bills and invoices and record the purchased product.
 
@@ -214,6 +227,38 @@ def get_client() -> anthropic.Anthropic:
 
 def call_tool(system: str, tool: dict, content: str, missing_message: str,
               max_tokens: int = MAX_OUTPUT_TOKENS) -> dict:
+    """Get a structured answer: Claude first, then Ollama if Claude fails.
+
+    Args:
+        system: System prompt.
+        tool: Tool definition (name, description, input_schema). Its schema
+            is the shape of the answer for both providers.
+        content: The user message.
+        missing_message: Error text if the model gives no structured answer.
+        max_tokens: Output limit, caps cost and time per call.
+
+    Returns:
+        The answer as a dict (validated by the caller, whichever model sent it).
+
+    Raises:
+        LLMError: Claude failed and there's no fallback, or both failed.
+    """
+    try:
+        return call_claude(system, tool, content, missing_message, max_tokens)
+    except LLMError:
+        if not settings.ollama_url:
+            raise
+        log.warning("Claude failed for %s; using the Ollama fallback", tool["name"])
+    try:
+        raw = call_ollama(system, tool, content, missing_message, max_tokens)
+    except LLMError:
+        raise LLMError("The AI service is unavailable right now. Please try again.") from None
+    log.info("Answered %s with Ollama (%s)", tool["name"], settings.ollama_model)
+    return raw
+
+
+def call_claude(system: str, tool: dict, content: str, missing_message: str,
+                max_tokens: int = MAX_OUTPUT_TOKENS) -> dict:
     """Send one message to Claude and force it to answer through `tool`.
 
     Forcing the tool call means the answer is always a JSON object that
@@ -248,6 +293,62 @@ def call_tool(system: str, tool: dict, content: str, missing_message: str,
         raise LLMError("The AI service is unavailable right now. Please try again.") from exc
 
     raw = next((b.input for b in response.content if b.type == "tool_use"), None)
+    if not isinstance(raw, dict):
+        raise LLMError(missing_message)
+    return raw
+
+
+def call_ollama(system: str, tool: dict, content: str, missing_message: str,
+                max_tokens: int = MAX_OUTPUT_TOKENS) -> dict:
+    """Ask the local Ollama model for the same answer, in the same shape.
+
+    Small open models aren't reliable at choosing to call a tool, so instead
+    we use Ollama's "structured outputs": the tool's JSON schema goes in
+    `format`, and Ollama only lets the model produce tokens that fit that
+    schema (constrained decoding). The reply is then always parseable JSON.
+    The schema is also put in the prompt, which helps the model fill it well.
+
+    Args:
+        system: System prompt (same as for Claude).
+        tool: Tool definition; only its description and schema are used.
+        content: The user message (same as for Claude).
+        missing_message: Error text if the reply isn't a JSON object.
+        max_tokens: Output limit (`num_predict`).
+
+    Returns:
+        The JSON object the model produced.
+
+    Raises:
+        LLMError: Ollama is unreachable, timed out, or replied without JSON.
+    """
+    schema = tool["input_schema"]
+    hint = (f"\n\nReply with only a JSON object that matches this schema "
+            f"({tool['description']}):\n{json.dumps(schema)}")
+    payload = {
+        "model": settings.ollama_model,
+        "messages": [
+            {"role": "system", "content": system + hint},
+            {"role": "user", "content": content},
+        ],
+        "format": schema,
+        "stream": False,              # one JSON response, not a token stream
+        "options": {
+            "temperature": 0,         # same input -> same answer; no creativity needed
+            "num_predict": max_tokens,
+            "num_ctx": OLLAMA_CONTEXT_TOKENS,
+        },
+    }
+    url = settings.ollama_url.rstrip("/") + "/api/chat"
+    try:
+        response = requests.post(url, json=payload, timeout=settings.ollama_timeout_seconds)
+        response.raise_for_status()
+        text = response.json()["message"]["content"]
+        raw = json.loads(text)
+    except requests.RequestException as exc:
+        log.warning("Ollama call failed: %s", type(exc).__name__)
+        raise LLMError("The local AI model is unavailable right now.") from exc
+    except (ValueError, KeyError, TypeError) as exc:   # bad JSON or unexpected reply shape
+        raise LLMError(missing_message) from exc
     if not isinstance(raw, dict):
         raise LLMError(missing_message)
     return raw

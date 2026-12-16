@@ -14,4 +14,7 @@ data:
   COOKIE_SECURE: "true"       # HTTPS only: the browser never sends the session cookie over http
   CORS_ORIGINS: "[]"          # the browser calls /api on the same origin, so no CORS needed
   LLM_MODEL: claude-haiku-5-5
+  # Fallback LLM (ollama.yaml). The Ollama pod downloads this same model.
+  OLLAMA_URL: http://ollama:11434
+  OLLAMA_MODEL: qwen2.5:3b
   TIMEZONE: Asia/Kolkata

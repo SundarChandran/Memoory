@@ -1,6 +1,6 @@
 # Architecture Decisions
 
-Owner/Architect: Sundar · Last updated: 2026-12-13
+Owner/Architect: Sundar · Last updated: 2026-12-16
 
 ## 1. Product
 
@@ -81,6 +81,15 @@ Why not the full OAuth redirect flow: we only need identity, not access to Googl
 - Found while testing covers: the HNSW index searches all users' vectors and applies `user_id` afterwards, so a user's own chunks could be missed, depending on the planner and dead rows.
 - Fix (migration 0005): no approximate index. Vector search reads only the user's chunks (`user_id` index) and sorts them exactly. Fast at household scale (hundreds of chunks per user).
 - A test fails if an HNSW/IVFFlat index is added back. At much larger scale: pgvector ≥ 0.8 iterative scans or per-user partitioning.
+
+### Note: Ollama fallback (2026-12-16)
+- **When:** every LLM call tries Claude first. If Claude fails (no API key, API down, rate limit, timeout, no structured answer) and `OLLAMA_URL` is set, the same request goes to Ollama. Claude working = Ollama never called.
+- **Model:** `qwen2.5:3b` (~2 GB) on the VM's CPU (4 ARM cores, 24 GB RAM, no GPU). Small enough to answer a bill in 1–2 minutes, good at JSON. A bigger model would be better but too slow on CPU. Changeable in `config.yaml`.
+- **Structured output without tool calling:** small models are unreliable at calling a tool, so Ollama gets the tool's JSON schema in `format` (constrained decoding: it can only produce tokens that fit the schema). Same schema, same prompt, same Pydantic validation as Claude: the rest of the app doesn't know which model answered.
+- **Timeouts:** Ollama 180 s; nginx `/api` read timeout raised from 120 s to 300 s so a slow fallback isn't cut off.
+- **Kubernetes:** a StatefulSet with the model on its own disk (downloaded once), non-root, only the backend may connect. The deploy doesn't wait for it: the app works without it.
+- **Tests:** unit tests mock the HTTP call. A separate CI job runs a real Ollama (same pinned version) with a tiny model and checks both schemas are accepted and the replies validate.
+- Trade-off: answers from the fallback are less accurate. Bill fields are always shown to the user for review before saving, and Ask answers keep their citations, so a weaker answer is visible, not silent.
 
 ### Note: production images (2026-12-16)
 - **Frontend:** one Dockerfile, three stages: `dev` (Vite, used by Compose), `build`, `prod` (nginx-unprivileged, non-root, port 8080). nginx serves the static files and proxies `/api/` to the backend: same origin, so the session cookie needs no CORS.

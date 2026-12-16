@@ -1,5 +1,5 @@
 # CI: runs on every pull request and on every push to main.
-# Four jobs in parallel; a PR can be merged only when all of them are green
+# All jobs run in parallel; a PR can be merged only when all of them are green
 # (once branch protection is switched on, see README).
 name: CI
 
@@ -75,6 +75,46 @@ jobs:
 
       - name: Migrations down and up again
         run: alembic downgrade base && alembic upgrade head
+
+  # The Ollama fallback against a real Ollama (same pinned version as the
+  # cluster). Unit tests mock the HTTP call; this proves Ollama accepts our
+  # JSON schemas and its replies pass our validation. A tiny model keeps it
+  # fast: it checks the plumbing, not answer quality.
+  ollama:
+    name: Ollama fallback (real model)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      OLLAMA_LIVE_URL: http://localhost:11434
+      OLLAMA_MODEL: qwen2.5:0.5b     # ~400 MB; production uses qwen2.5:3b
+      EMBEDDING_WARMUP: "false"
+      ANTHROPIC_API_KEY: ""
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Start Ollama and pull the model
+        run: |
+          image=$(grep -oE 'image: ollama/ollama:[^ ]+' deploy/k8s/ollama.yaml | awk '{print $2}')
+          grep -q "image: $image" docker-compose.yml || { echo "compose and k8s pin different Ollama versions"; exit 1; }
+          docker run -d --name ollama -p 11434:11434 "$image"
+          for i in $(seq 1 60); do curl -sf http://localhost:11434/api/version && break; sleep 1; done
+          docker exec ollama ollama pull "$OLLAMA_MODEL"
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+
+      - name: Install Python packages
+        working-directory: backend
+        run: pip install -r requirements-dev.txt
+
+      - name: Fallback against the real model
+        working-directory: backend
+        run: |
+          pytest -q -rs tests/test_ollama_live.py | tee /tmp/ollama.txt
+          grep -q '2 passed' /tmp/ollama.txt || { echo 'live tests did not run'; docker logs ollama | tail -50; exit 1; }
 
   frontend:
     name: Frontend (tests, build)

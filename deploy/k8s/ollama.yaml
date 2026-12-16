@@ -1,0 +1,108 @@
+# Ollama: runs a small open LLM on the VM's own CPU. The backend uses it only
+# when Claude fails (no key, API down, rate limit), so bills can still be read
+# and questions answered. Free, and no data leaves the server.
+# The model (~2 GB) is downloaded once at the first start and kept on its own
+# disk, like Postgres data. Only the backend may connect (network-policies.yaml).
+apiVersion: v1
+kind: Service
+metadata:
+  name: ollama
+spec:
+  selector:
+    app.kubernetes.io/name: ollama
+  ports:
+    - name: http
+      port: 11434
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: ollama
+spec:
+  serviceName: ollama
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ollama
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ollama
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000                 # the model disk is writable by uid 1000
+      containers:
+        - name: ollama
+          image: ollama/ollama:0.40.15   # pinned: "latest" could change under us
+          # Start the server, download the model if it isn't on the disk yet
+          # (later starts find it there), then keep serving.
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              ollama serve &
+              server=$!
+              until ollama list >/dev/null 2>&1; do sleep 1; done
+              ollama pull "$MODEL"
+              wait "$server"
+          ports:
+            - name: http
+              containerPort: 11434
+          env:
+            - name: MODEL                       # same model name the backend asks for
+              valueFrom:
+                configMapKeyRef:
+                  name: memoory-config
+                  key: OLLAMA_MODEL
+            - name: OLLAMA_HOST                 # listen on all interfaces, not just localhost
+              value: 0.0.0.0:11434
+            - name: OLLAMA_MODELS               # model files on the persistent disk
+              value: /models
+            - name: HOME                        # Ollama writes its key to ~/.ollama
+              value: /tmp
+            - name: OLLAMA_KEEP_ALIVE           # stay loaded in memory: no 10 s reload per call
+              value: 24h
+            - name: OLLAMA_NUM_PARALLEL         # one request at a time: all 4 cores on it
+              value: "1"
+            - name: OLLAMA_MAX_LOADED_MODELS
+              value: "1"
+          # Ready only once the model is downloaded: until then the Service
+          # sends nothing here, and the backend gets a quick "unavailable".
+          readinessProbe:
+            exec:
+              command: ["/bin/sh", "-c", "ollama show \"$MODEL\" >/dev/null"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /api/version
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          # No CPU limit: it may use all 4 cores while answering, and sits idle
+          # otherwise. Memory: the 3B model needs ~3 GB with an 8K context.
+          resources:
+            requests: { cpu: 250m, memory: 3Gi }
+            limits: { memory: 6Gi }
+          volumeMounts:
+            - name: models
+              mountPath: /models
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata:
+        name: models
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 10Gi

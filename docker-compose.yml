@@ -69,6 +69,29 @@ services:
       backend:
         condition: service_healthy
 
+  # Fallback LLM, optional (~2 GB model download on the first start).
+  # Start it with:  docker compose --profile ollama up
+  # and set OLLAMA_URL=http://ollama:11434 in .env so the backend uses it.
+  ollama:
+    image: ollama/ollama:0.40.15
+    profiles: [ollama]          # not started by a plain `docker compose up`
+    entrypoint: ["/bin/sh", "-c"]
+    # Start the server, download the model once (kept in the volume), keep serving.
+    command:
+      - |
+        ollama serve &
+        server=$$!
+        until ollama list >/dev/null 2>&1; do sleep 1; done
+        ollama pull "$${OLLAMA_MODEL:-qwen2.5:3b}"
+        wait "$$server"
+    environment:
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
+      OLLAMA_KEEP_ALIVE: 24h
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollamadata:/root/.ollama
+
   frontend:
     build:
       context: ./frontend
@@ -85,3 +108,4 @@ services:
 volumes:
   pgdata:
   storagedata:
+  ollamadata:

@@ -76,6 +76,8 @@ if ! {
   echo "Logs: kubectl -n $NS logs deploy/backend [-c migrate]" >&2
   exit 1
 fi
+# Ollama (the fallback LLM) is not waited for: the app works without it, and
+# its first start downloads a ~2 GB model. `kubectl -n memoory logs ollama-0` shows progress.
 
 echo
 kubectl -n "$NS" get pods,ingress

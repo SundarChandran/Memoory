@@ -14,6 +14,16 @@ from app.main import app
 from app.models import EMBEDDING_DIM, User
 
 
+@pytest.fixture(autouse=True)
+def no_ollama(monkeypatch):
+    """Tests never reach a real Ollama, even if your .env sets OLLAMA_URL.
+
+    Fallback tests set the URL themselves and mock the HTTP call.
+    """
+    from app.config import settings
+    monkeypatch.setattr(settings, "ollama_url", "")
+
+
 @pytest.fixture(scope="session")
 def db_available() -> bool:
     try:

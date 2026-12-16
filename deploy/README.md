@@ -4,7 +4,8 @@
 Internet ─► Oracle Security List (22, 80, 443) ─► VM firewall (iptables)
         ─► Traefik (k3s ingress, HTTPS via cert-manager + Let's Encrypt)
         ─► frontend (nginx) ── /api/* ──► backend (FastAPI) ──► postgres (pgvector)
-                                                         └──► storage (SeaweedFS S3)
+                                                         ├──► storage (SeaweedFS S3)
+                                                         └──► ollama (fallback LLM, only if Claude fails)
            worker: CronJob, daily 08:00 IST ──────────────────► postgres / storage
            postgres-backup: CronJob, daily 02:30 IST ─────────► postgres → backups volume
 ```
@@ -16,6 +17,7 @@ Internet ─► Oracle Security List (22, 80, 443) ─► VM firewall (iptables)
 | `k8s/backend.yaml` | API; an init container runs the migrations before it starts |
 | `k8s/worker.yaml` | CronJob: `python -m app.worker --once` at 08:00 Asia/Kolkata |
 | `k8s/backup.yaml`, `k8s/backup.sh` | CronJob: `pg_dump` at 02:30 IST to its own volume, keeps the last 7 |
+| `k8s/ollama.yaml` | Fallback LLM (qwen2.5:3b on the CPU). Downloads the ~2 GB model on its first start; the deploy doesn't wait for it |
 | `k8s/frontend.yaml` | nginx serving the app, forwarding `/api` to the backend |
 | `k8s/ingress.yaml` | Public entry: your domain, HTTPS certificate, http → https redirect |
 | `k8s/network-policies.yaml` | Pod firewall: only frontend → backend → database paths are open |
@@ -152,5 +154,6 @@ kubectl -n memoory get jobs                       # worker runs
 | Site doesn't load at all | `curl -I http://<PUBLIC_IP>` from your laptop. No answer: Security List ports 80/443, or rerun `setup-vm.sh` (VM firewall). |
 | Pod `ImagePullBackOff` | The ghcr.io packages aren't Public yet. |
 | Backend not Ready | `kubectl -n memoory logs deploy/backend`, and `.../health/ready` shows which of database/storage fails. |
+| `ollama-0` not Ready | First start: still downloading the model, see `kubectl -n memoory logs ollama-0`. Until it's Ready, a Claude outage shows "AI unavailable" as before. |
 | Browser says certificate not trusted | `kubectl -n memoory describe certificate memoory-tls`. The domain must point at the VM's IP, and port 80 must be reachable (Let's Encrypt checks over http). |
 | Google sign-in fails | `https://<domain>` missing from the OAuth client's Authorized JavaScript origins, or a wrong `GOOGLE_CLIENT_ID` in `site.env` (then rerun `deploy.sh`). |
