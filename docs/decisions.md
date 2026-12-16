@@ -61,6 +61,14 @@ Why not the full OAuth redirect flow: we only need identity, not access to Googl
 - Documents found later: `POST /products/{id}/documents` links the files at once; values the product doesn't have yet come back as suggestions, applied only when the user presses Apply. Existing values are never overwritten.
 - Originals are served through the API (`GET /documents/{id}/file`), not public S3 links, so the ownership check always applies.
 
+### Note: Ask (RAG) (2026-12-16)
+- **Embeddings:** `BAAI/bge-small-en-v1.5` (384 dims) run locally with fastembed (ONNX, CPU, no PyTorch). Free, private, ~67 MB, baked into the Docker image. Queries get BGE's "Represent this sentence…" prefix; documents don't.
+- **Indexing:** when a product is saved, a document is added, or a product is renamed. OCR text → chunks of whole lines (≤ 800 chars, 1-line overlap) → each chunk gets a header naming the product and document type (so a guarantee slip that never says "washing machine" is still found) → `document_chunks`. Indexing never blocks a save; `python -m app.reindex` catches up.
+- **Search:** hybrid. Vector (pgvector cosine) + keyword (Postgres full-text, GIN index, catches exact things like invoice numbers), merged with Reciprocal Rank Fusion (k = 60). Always filtered by `user_id`. Without the model it falls back to keywords only.
+- **Context:** top 6 chunks + product facts with calculated end dates. With ≤ 20 products all facts are sent (answers "what expires this month?"); otherwise only matched products.
+- **Answer:** Haiku via a forced tool call (`give_answer`: answer, found, source_ids). Sources and the question are wrapped in tags and treated as data. Only from sources; otherwise "not in your documents". Citations to sources we didn't send (e.g. `[S99]`) are removed.
+- No documents → no LLM call (saves cost).
+
 ### Note: duplicate check (2026-12-16)
 - Runs on every save (upload confirm and manual add). Only products with the **same purchase date** are compared; without a date nothing is flagged.
 - Same item = brands don't conflict, and model numbers match (if both known) or names are very similar (normalized, ≥ 0.8 similarity or one contains the other).

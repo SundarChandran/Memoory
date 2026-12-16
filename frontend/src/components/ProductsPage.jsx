@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { createProduct, listProducts, replaceProduct } from "../api.js";
+import AskBox from "./AskBox.jsx";
 import ProductCard from "./ProductCard.jsx";
 import ProductForm from "./ProductForm.jsx";
 import UploadBill from "./UploadBill.jsx";
@@ -67,6 +68,7 @@ export default function ProductsPage() {
 
   return (
     <section>
+      <AskBox />
       <div className="toolbar">
         <nav className="tabs" aria-label="Product lists">
           {TABS.map((t) => (

@@ -1,13 +1,16 @@
+import hashlib
+import math
+import re
 import uuid
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
-from app import auth
+from app import auth, embeddings
 from app.db import SessionLocal, engine
 from app.main import app
-from app.models import User
+from app.models import EMBEDDING_DIM, User
 
 
 @pytest.fixture(scope="session")
@@ -47,3 +50,32 @@ def make_user(needs_db):
         for user_id in created:
             db.delete(db.get(User, user_id))
         db.commit()
+
+
+class FakeEmbedder:
+    """Stand-in for bge-small: a normalized bag-of-words vector.
+
+    Texts sharing words get similar vectors, which is enough to test the
+    search SQL and ranking without downloading the real model.
+    """
+
+    def _vector(self, text: str) -> list[float]:
+        vec = [0.0] * EMBEDDING_DIM
+        for word in re.findall(r"[a-z0-9]+", text.lower()):
+            vec[int(hashlib.md5(word.encode()).hexdigest(), 16) % EMBEDDING_DIM] += 1.0
+        norm = math.sqrt(sum(v * v for v in vec)) or 1.0
+        return [v / norm for v in vec]
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        return [self._vector(t) for t in texts]
+
+    def embed_query(self, text: str) -> list[float]:
+        return self._vector(text)
+
+
+@pytest.fixture(autouse=True)
+def fake_embedder(monkeypatch):
+    """Never load the real model in tests (it's a 67 MB download)."""
+    fake = FakeEmbedder()
+    monkeypatch.setattr(embeddings, "_embedder", fake)
+    return fake

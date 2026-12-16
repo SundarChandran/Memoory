@@ -31,6 +31,7 @@ from app.extraction import process_upload, suggest_updates
 from app.models import Document, ExtractionStatus, Product, User
 from app.ocr import detect_type
 from app.products import apply_fields, refresh_derived
+from app.rag import index_documents_safely
 from app.schemas import AttachOut, ConfirmUpload, DocumentOut, ProductOut, UploadOut
 from app.storage import get_s3
 
@@ -203,6 +204,7 @@ def confirm_upload(body: ConfirmUpload,
         document.product_id = product.id
         document.extraction_status = ExtractionStatus.confirmed
     db.commit()  # product and documents are saved together
+    index_documents_safely(db, documents, product)  # make them searchable for Ask
     db.refresh(product)
     return product
 
@@ -263,6 +265,7 @@ def attach_documents(product_id: uuid.UUID, files: list[UploadFile] = File(...),
         if document.extraction_status == ExtractionStatus.review:
             document.extraction_status = ExtractionStatus.confirmed  # already linked
     db.commit()
+    index_documents_safely(db, [doc for doc, _ in stored], product)
     for document, _ in stored:
         db.refresh(document)
     return AttachOut(documents=[to_out(doc) for doc, _ in stored],

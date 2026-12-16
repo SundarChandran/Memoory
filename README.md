@@ -57,6 +57,7 @@ The backend applies database migrations automatically on start.
 | GET | `/documents/{id}` | One file's status and extracted details |
 | GET | `/documents/{id}/file` | Open the original file |
 | POST | `/products/{id}/documents` | Add documents found later; returns suggestions for missing fields |
+| POST | `/ask` | Ask a question; answered from your documents with cited sources (RAG) |
 
 **Live reload:** `docker-compose.override.yml` mounts `backend/` and `frontend/` into their containers, so saving a file updates the API or the page by itself. No rebuild needed.
 Rebuild only when you change `requirements.txt`, `package.json` or a `Dockerfile`:
@@ -68,6 +69,7 @@ docker compose up --build backend     # or: frontend
 Useful commands:
 
 ```bash
+docker compose exec backend python -m app.reindex      # make older documents searchable in Ask
 docker compose logs -f backend                          # follow backend logs
 docker compose exec backend alembic upgrade head        # run migrations manually
 docker compose down                                     # stop everything (data is kept)
@@ -97,4 +99,4 @@ npm test
 ```
 
 ## Status
-🚧 Login, Products API, basic UI, and bill upload with OCR + LLM extraction done. Next: embeddings and RAG search (Ask).
+🚧 Login, products, bill upload (OCR + LLM, multiple documents, duplicate check) and Ask (RAG with citations) done. Next: worker + notifications.

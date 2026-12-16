@@ -14,3 +14,4 @@ anthropic==2.*
 pytesseract==0.3.*
 pypdfium2==5.*
 pillow==13.*
+fastembed==0.10.*
