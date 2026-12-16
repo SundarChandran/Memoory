@@ -4,16 +4,22 @@
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
 
-/** Error thrown for any non-2xx response. `status` lets callers treat 401 specially. */
+/**
+ * Error thrown for any non-2xx response. `status` lets callers treat 401 specially;
+ * `code` is set for errors the UI handles, e.g. "duplicate" or "possible_duplicate".
+ */
 export class ApiError extends Error {
   /**
    * @param {number} status HTTP status code.
    * @param {string} message Readable message (FastAPI's `detail` when present).
+   * @param {{code?: string, product_id?: string}} [info] Extra fields from an object `detail`.
    */
-  constructor(status, message) {
+  constructor(status, message, info = {}) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.code = info.code ?? null;
+    this.productId = info.product_id ?? null;
   }
 }
 
@@ -37,13 +43,16 @@ export async function apiFetch(path, { json, headers, ...options } = {}) {
   if (response.status === 204) return null;
   const body = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new ApiError(response.status, readableDetail(body) ?? response.statusText);
+    const detail = body?.detail;
+    const info = detail && typeof detail === "object" && !Array.isArray(detail) ? detail : {};
+    throw new ApiError(response.status, readableDetail(body) ?? response.statusText, info);
   }
   return body;
 }
 
 /**
- * Turns FastAPI's `detail` (a string, or a list of validation errors) into one line.
+ * Turns FastAPI's `detail` (a string, a list of validation errors, or an
+ * object with a `message`) into one line.
  *
  * @param {any} body Parsed error body, possibly null.
  * @returns {string | null} The message, or null if the body has no detail.
@@ -52,6 +61,7 @@ function readableDetail(body) {
   const detail = body?.detail;
   if (typeof detail === "string") return detail;
   if (Array.isArray(detail)) return detail.map((d) => d.msg).join("; ");
+  if (typeof detail?.message === "string") return detail.message;
   return null;
 }
 
@@ -95,14 +105,32 @@ export function listProducts(status) {
   return apiFetch(`/products${query}`);
 }
 
+/** Query string for the "Save anyway" choice after a possible-duplicate warning. */
+function duplicateQuery(allowDuplicate) {
+  return allowDuplicate ? "?allow_duplicate=true" : "";
+}
+
 /**
- * Creates a product. The backend computes end dates, status and missing fields.
+ * Creates a product. The backend computes end dates, status and missing fields,
+ * and checks for duplicates first (409 with code "duplicate" / "possible_duplicate").
  *
  * @param {object} fields At least `name`; empty fields should be left out.
+ * @param {{allowDuplicate?: boolean}} [options] true after the user chose "Save anyway".
  * @returns {Promise<object>} The saved product.
  */
-export function createProduct(fields) {
-  return apiFetch("/products", { method: "POST", json: fields });
+export function createProduct(fields, { allowDuplicate = false } = {}) {
+  return apiFetch(`/products${duplicateQuery(allowDuplicate)}`, { method: "POST", json: fields });
+}
+
+/**
+ * Changes only the fields sent, e.g. applying values found on a guarantee slip.
+ *
+ * @param {string} id Product id.
+ * @param {object} fields Fields to change.
+ * @returns {Promise<object>} The updated product.
+ */
+export function updateProduct(id, fields) {
+  return apiFetch(`/products/${id}`, { method: "PATCH", json: fields });
 }
 
 /**
@@ -116,27 +144,63 @@ export function replaceProduct(id) {
 }
 
 /**
- * Uploads a bill (PDF, JPG or PNG). The backend stores it, reads it (OCR) and
- * asks the LLM for the product details. Takes a few seconds.
+ * Wraps files in multipart form data. No Content-Type header is set on the
+ * request: the browser adds multipart/form-data with the right boundary.
  *
- * @param {File} file The file the user picked.
- * @returns {Promise<{id: string, extraction_status: "review"|"failed", error: string|null,
- *   fields: object, questions: {field: string, question: string}[]}>}
+ * @param {File[]} files
  */
-export function uploadDocument(file) {
+function filesForm(files) {
   const form = new FormData();
-  form.append("file", file);
-  // No Content-Type header: the browser sets multipart/form-data with the boundary.
-  return apiFetch("/documents", { method: "POST", body: form });
+  for (const file of files) form.append("files", file);
+  return form;
 }
 
 /**
- * Saves the reviewed bill details as a product and links the bill to it.
+ * Uploads 1-5 files for ONE product, e.g. the bill and a guarantee slip.
+ * The backend stores them, reads them (OCR) and asks the LLM once for the
+ * product details. Takes a few seconds.
  *
- * @param {string} documentId Id from `uploadDocument`.
+ * @param {File[]} files
+ * @returns {Promise<{status: "review"|"failed", error: string|null, fields: object,
+ *   questions: {field: string, question: string}[], documents: object[]}>}
+ */
+export function uploadDocuments(files) {
+  return apiFetch("/documents", { method: "POST", body: filesForm(files) });
+}
+
+/**
+ * Saves the reviewed details as a product and links the uploaded files to it.
+ *
+ * @param {string[]} documentIds Ids from `uploadDocuments`.
  * @param {object} fields What the user checked, edited and answered.
+ * @param {{allowDuplicate?: boolean}} [options] true after the user chose "Save anyway".
  * @returns {Promise<object>} The new product.
  */
-export function confirmDocument(documentId, fields) {
-  return apiFetch(`/documents/${documentId}/confirm`, { method: "POST", json: fields });
+export function confirmUpload(documentIds, fields, { allowDuplicate = false } = {}) {
+  return apiFetch(`/documents/confirm${duplicateQuery(allowDuplicate)}`, {
+    method: "POST",
+    json: { document_ids: documentIds, product: fields },
+  });
+}
+
+/**
+ * Adds documents to an existing product (e.g. a guarantee slip found later).
+ *
+ * @param {string} productId
+ * @param {File[]} files
+ * @returns {Promise<{documents: object[], suggestions: object, error: string|null}>}
+ *   `suggestions` = values for fields the product doesn't have yet; not applied.
+ */
+export function attachDocuments(productId, files) {
+  return apiFetch(`/products/${productId}/documents`, { method: "POST", body: filesForm(files) });
+}
+
+/**
+ * Link to open the original file. The browser sends the session cookie, so
+ * the backend can check that the file belongs to this user.
+ *
+ * @param {string} documentId
+ */
+export function documentFileUrl(documentId) {
+  return `${API_URL}/documents/${documentId}/file`;
 }

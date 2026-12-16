@@ -1,36 +1,52 @@
 import { useState } from "react";
 
-import { confirmDocument, uploadDocument } from "../api.js";
+import { confirmUpload, uploadDocuments } from "../api.js";
 import ProductForm from "./ProductForm.jsx";
 
-const ACCEPT = ".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png";
+export const ACCEPT = ".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png";
+export const MAX_FILES = 5;
+
+// Readable names for the document types the backend returns.
+export const DOC_TYPE_LABELS = {
+  bill: "Bill",
+  warranty_card: "Warranty card",
+  guarantee_card: "Guarantee slip",
+  extended_warranty: "Extended warranty",
+  service_report: "Service report",
+  other: "Other",
+};
 
 /**
- * Upload a bill, then review what was found and answer questions for missing details.
+ * Upload a product's documents, then review what was found and answer questions.
  *
- * Step 1: pick a file -> the backend reads it (OCR + LLM), a few seconds.
+ * Step 1: pick 1-5 files for ONE product (bill + guarantee slip, ...). The backend
+ *         reads them together (OCR + one LLM call), a few seconds.
  * Step 2: the form opens pre-filled. Missing fields show the LLM's question.
  *         Nothing is saved as a product until the user presses Save.
  *
  * @param {{onSaved: (product: object) => void}} props
  */
 export default function UploadBill({ onSaved }) {
-  const [document, setDocument] = useState(null);
+  const [upload, setUpload] = useState(null);
   const [reading, setReading] = useState(false);
   const [error, setError] = useState(null);
 
   /**
-   * Uploads the picked file and keeps the extraction result for review.
+   * Uploads the picked files and keeps the extraction result for review.
    *
    * @param {Event & {target: HTMLInputElement}} event
    */
-  async function handleFile(event) {
-    const file = event.target.files?.[0];
-    if (!file) return;
+  async function handleFiles(event) {
+    const files = [...(event.target.files ?? [])];
+    if (files.length === 0) return;
+    if (files.length > MAX_FILES) {
+      setError(`Pick up to ${MAX_FILES} files for one product.`);
+      return;
+    }
     setReading(true);
     setError(null);
     try {
-      setDocument(await uploadDocument(file));
+      setUpload(await uploadDocuments(files));
     } catch (err) {
       setError(err.message);
     } finally {
@@ -38,37 +54,44 @@ export default function UploadBill({ onSaved }) {
     }
   }
 
-  if (!document) {
+  if (!upload) {
     return (
       <div className="card upload">
         <label className="upload-pick">
-          Choose a bill (PDF, JPG or PNG, up to 10 MB)
-          <input type="file" accept={ACCEPT} onChange={handleFile} disabled={reading} />
+          Choose the bill and any warranty card or guarantee slip for one product
+          (PDF, JPG or PNG, up to {MAX_FILES} files, 10 MB each)
+          <input type="file" accept={ACCEPT} multiple onChange={handleFiles} disabled={reading} />
         </label>
-        {reading && <p className="muted" role="status">Reading your bill… this takes a few seconds.</p>}
+        {reading && <p className="muted" role="status">Reading your documents… this takes a few seconds.</p>}
         {error && <p role="alert" className="error">{error}</p>}
       </div>
     );
   }
 
-  const failed = document.extraction_status === "failed";
+  const ids = upload.documents.map((d) => d.id);
   return (
     <div>
-      {failed ? (
-        <p role="alert" className="error">
-          {document.error} You can fill in the details yourself.
-        </p>
+      <ul className="doc-list" aria-label="Uploaded documents">
+        {upload.documents.map((d) => (
+          <li key={d.id}>
+            {d.filename} · {DOC_TYPE_LABELS[d.doc_type] ?? d.doc_type}
+            {d.extraction_status === "failed" && <span className="error"> · not readable: {d.error}</span>}
+          </li>
+        ))}
+      </ul>
+      {upload.status === "failed" ? (
+        <p role="alert" className="error">{upload.error} You can fill in the details yourself.</p>
       ) : (
         <p className="muted">
-          Check the details we found on <strong>{document.filename}</strong>
-          {document.questions.length > 0 && " and answer the highlighted questions"}.
+          Check the details we found
+          {upload.questions.length > 0 && " and answer the highlighted questions"}.
         </p>
       )}
       <ProductForm
         label="Review bill"
-        initial={document.fields}
-        questions={document.questions}
-        onSave={(fields) => confirmDocument(document.id, fields)}
+        initial={upload.fields}
+        questions={upload.questions}
+        onSave={(fields, options) => confirmUpload(ids, fields, options)}
         onSaved={onSaved}
       />
     </div>

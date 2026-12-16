@@ -4,8 +4,10 @@ import { useId, useState } from "react";
 export const FIELDS = [
   { name: "name", label: "Product name", type: "text", required: true },
   { name: "brand", label: "Brand", type: "text" },
+  { name: "model", label: "Model", type: "text" },
   { name: "purchase_date", label: "Purchase date", type: "date" },
   { name: "store", label: "Store", type: "text" },
+  { name: "invoice_number", label: "Invoice number", type: "text" },
   { name: "cost", label: "Cost (INR)", type: "number", step: "0.01", min: "0" },
   { name: "warranty_years", label: "Warranty (years)", type: "number", step: "0.5", min: "0" },
   { name: "guarantee_years", label: "Guarantee (years)", type: "number", step: "0.5", min: "0" },
@@ -27,11 +29,28 @@ export function cleanFields(values) {
 }
 
 /**
+ * Values from `initial` that have no input in the form (e.g. serial number,
+ * discount found on the bill). They are sent as they are, so nothing the
+ * bill gave us is lost on save.
+ *
+ * @param {Record<string, unknown>} initial
+ * @returns {Record<string, unknown>}
+ */
+export function hiddenFields(initial) {
+  const shown = new Set(FIELDS.map((f) => f.name));
+  return Object.fromEntries(Object.entries(initial).filter(([key]) => !shown.has(key)));
+}
+
+/**
  * Product form, used for "Add manually" and for reviewing an uploaded bill.
  * Only the name is required; anything left empty shows up later as a missing field.
  *
+ * If the backend says the product may already exist (409 "possible_duplicate"),
+ * the form shows the warning and a "Save anyway" button. An exact duplicate
+ * (same invoice) is only shown as an error.
+ *
  * @param {{
- *   onSave: (fields: object) => Promise<object>,
+ *   onSave: (fields: object, options: {allowDuplicate: boolean}) => Promise<object>,
  *   onSaved: (product: object) => void,
  *   initial?: Record<string, string|number>,
  *   questions?: {field: string, question: string}[],
@@ -45,28 +64,38 @@ export default function ProductForm({ onSave, onSaved, initial = {}, questions =
   const id = useId();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
+  // Fields waiting for "Save anyway" after a possible-duplicate warning.
+  const [pendingDuplicate, setPendingDuplicate] = useState(null);
   const questionFor = Object.fromEntries(questions.map((q) => [q.field, q.question]));
   // The cover question is about warranty OR guarantee, so highlight both inputs.
   const highlighted = new Set(Object.keys(questionFor));
   if (highlighted.has("warranty_years")) highlighted.add("guarantee_years");
 
   /**
-   * Reads the form, saves it and reports the saved product.
+   * Saves the fields and reports the saved product, or shows why it wasn't saved.
    *
-   * @param {SubmitEvent} event
+   * @param {object} fields Cleaned form values.
+   * @param {boolean} allowDuplicate true when the user chose "Save anyway".
    */
-  async function handleSubmit(event) {
-    event.preventDefault();
-    const values = Object.fromEntries(new FormData(event.currentTarget));
+  async function save(fields, allowDuplicate) {
     setSaving(true);
     setError(null);
+    setPendingDuplicate(null);
     try {
-      onSaved(await onSave(cleanFields(values)));
+      onSaved(await onSave(fields, { allowDuplicate }));
     } catch (err) {
       setError(err.message);
+      if (err.code === "possible_duplicate") setPendingDuplicate(fields);
     } finally {
       setSaving(false);
     }
+  }
+
+  /** @param {SubmitEvent} event */
+  function handleSubmit(event) {
+    event.preventDefault();
+    const shown = cleanFields(Object.fromEntries(new FormData(event.currentTarget)));
+    save({ ...hiddenFields(initial), ...shown }, false);
   }
 
   return (
@@ -87,7 +116,16 @@ export default function ProductForm({ onSave, onSaved, initial = {}, questions =
           </div>
         );
       })}
-      {error && <p role="alert" className="error">{error}</p>}
+      {error && (
+        <div role="alert" className="error form-message">
+          {error}
+          {pendingDuplicate && (
+            <button type="button" onClick={() => save(pendingDuplicate, true)} disabled={saving}>
+              Save anyway
+            </button>
+          )}
+        </div>
+      )}
       <button type="submit" className="primary" disabled={saving}>
         {saving ? "Saving…" : "Save"}
       </button>

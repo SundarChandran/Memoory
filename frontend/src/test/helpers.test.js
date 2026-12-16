@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { cleanFields } from "../components/ProductForm.jsx";
+import { cleanFields, hiddenFields } from "../components/ProductForm.jsx";
 import { daysUntil, formatDate } from "../components/ProductCard.jsx";
 
 describe("daysUntil", () => {
@@ -26,5 +26,12 @@ describe("formatDate", () => {
 describe("cleanFields", () => {
   it("drops empty and blank values and trims the rest", () => {
     expect(cleanFields({ name: " TV ", store: "", cost: "  " })).toEqual({ name: "TV" });
+  });
+});
+
+describe("hiddenFields", () => {
+  it("keeps extracted values that have no input in the form", () => {
+    expect(hiddenFields({ name: "TV", serial_number: "SN1", discount: "500" }))
+      .toEqual({ serial_number: "SN1", discount: "500" });
   });
 });

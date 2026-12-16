@@ -16,7 +16,8 @@
 
 * { box-sizing: border-box; }
 body { margin: 0; }
-button {
+button, .button {
+  display: inline-block;
   font: inherit;
   padding: 0.4rem 0.8rem;
   border: 1px solid var(--line);
@@ -25,7 +26,7 @@ button {
   cursor: pointer;
 }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-button:disabled { opacity: 0.6; cursor: default; }
+button:disabled, .button.disabled { opacity: 0.6; cursor: default; }
 
 .center { text-align: center; margin-top: 30vh; }
 .muted { color: var(--muted); }
@@ -73,8 +74,15 @@ button:disabled { opacity: 0.6; cursor: default; }
 .form button { align-self: end; }
 
 /* Upload + review */
-.actions { display: flex; gap: 0.5rem; }
+.actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.actions button, .actions .button { white-space: nowrap; }
 .upload { margin-bottom: 1rem; }
 .upload-pick { display: flex; flex-direction: column; gap: 0.5rem; font-weight: 600; }
 .form .needs-answer input { border-color: #c98a00; background: #fffaf0; }
 .question { margin: 0; font-size: 0.85rem; color: #8a5a00; }
+.doc-list { list-style: none; padding: 0; margin: 0.5rem 0; font-size: 0.85rem; }
+.doc-list a { color: var(--accent); }
+.form-message { grid-column: 1 / -1; display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+.suggestions { border: 1px solid #c98a00; background: #fffaf0; border-radius: 6px; padding: 0.5rem 0.75rem; margin: 0.5rem 0; font-size: 0.9rem; }
+.suggestions p, .suggestions ul { margin: 0 0 0.5rem; }
+.suggestions button { margin-right: 0.5rem; }
