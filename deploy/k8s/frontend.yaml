@@ -1,0 +1,60 @@
+# React app served by nginx (frontend/Dockerfile, "prod" stage). nginx also
+# forwards /api/* to the backend Service, so the app and API share one origin.
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+spec:
+  selector:
+    app.kubernetes.io/name: frontend
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: frontend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: frontend
+    spec:
+      securityContext:
+        runAsNonRoot: true             # the image runs as nginx's user 101
+      containers:
+        - name: nginx
+          image: ghcr.io/sundarchandran/memoory-frontend
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            # Full name: nginx's resolver ignores the short "search" names.
+            - name: BACKEND_URL
+              value: http://backend.memoory.svc.cluster.local:8000
+            - name: GOOGLE_CLIENT_ID   # written into /config.js at start
+              valueFrom:
+                configMapKeyRef:
+                  name: site
+                  key: GOOGLE_CLIENT_ID
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          readinessProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 20m, memory: 32Mi }
+            limits: { memory: 128Mi }

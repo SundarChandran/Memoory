@@ -186,3 +186,19 @@ The backend talks plain **S3 API through boto3**, so the storage provider can ch
 - Sundar must be able to explain every component. Each one gets a short design note.
 - Synthetic test data only. Secrets never go in the repo.
 - The LLM suggests and the user confirms before anything is saved.
+
+## 10. Deployment: k3s on one Oracle Cloud VM (2026-12-16)
+- **Where:** Oracle Cloud Always Free ARM VM (VM.Standard.A1.Flex, 4 OCPU / 24 GB), Mumbai. Free, and big enough for the whole stack including the embedding model.
+- **k3s, not plain Docker Compose:** real Kubernetes objects (Deployments, StatefulSets, CronJob, Ingress, NetworkPolicy) in one small binary. Traefik (ingress) and local-path storage come built in.
+- **Kustomize, not Helm:** plain YAML files plus one `kustomization.yaml`; nothing to template, easy to read. Per-install values (domain, Google client id) come from `site.env` (not in Git).
+- **HTTPS:** cert-manager + Let's Encrypt (http-01), renewed automatically. A DuckDNS name points at the reserved public IP.
+- **Data:** Postgres and SeaweedFS are StatefulSets with their own volumes on the VM disk. Backups come in the next PR.
+- **Migrations:** an init container (`alembic upgrade head`) runs before the API starts, so a deploy never serves a schema the code doesn't expect.
+- **Worker:** a CronJob (`timeZone: Asia/Kolkata`, 08:00) runs `app.worker --once` and exits, instead of a pod sleeping all day.
+- **Security:**
+  - Secrets are generated on the VM by `create-secrets.sh` and live only in a Kubernetes Secret.
+  - Pods run as non-root with no Linux capabilities.
+  - NetworkPolicies: default deny, then only Traefik → frontend → backend → Postgres/storage (and the worker → Postgres/storage).
+  - The backend is never exposed directly: nginx forwards `/api`.
+- **Oracle firewall gotcha:** Oracle's Ubuntu image has its own iptables rules that reject everything but SSH, including forwarded (pod) traffic. `setup-vm.sh` opens 80/443 and the pod/service ranges, and removes the FORWARD reject.
+- **Checked in CI:** shellcheck, kustomize render, kubeconform schemas (with cert-manager and Traefik CRDs), arm64 images exist, pinned SeaweedFS starts in `mini` mode.

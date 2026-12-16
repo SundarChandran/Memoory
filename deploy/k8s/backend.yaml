@@ -1,0 +1,85 @@
+# FastAPI backend. Only reachable inside the cluster: the frontend's nginx
+# forwards /api/* to it, so the browser never talks to it directly.
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+spec:
+  selector:
+    app.kubernetes.io/name: backend
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+spec:
+  replicas: 1
+  # Start the new pod before stopping the old one: no downtime on deploy.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: backend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: backend
+        memoory/db-client: "true"      # allowed to reach Postgres and storage (network-policies.yaml)
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000                # "appuser" from backend/Dockerfile
+        runAsGroup: 1000
+      # Migrations run once, before the API starts. If Postgres isn't ready yet
+      # this fails and Kubernetes retries it (with back-off) until it works.
+      initContainers:
+        - name: migrate
+          image: ghcr.io/sundarchandran/memoory-backend
+          command: ["alembic", "upgrade", "head"]
+          envFrom:
+            - configMapRef: { name: memoory-config }
+            - configMapRef: { name: site }        # GOOGLE_CLIENT_ID
+            - secretRef: { name: memoory-secrets } # DATABASE_URL, JWT_SECRET, API key...
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 512Mi }
+      containers:
+        - name: backend
+          image: ghcr.io/sundarchandran/memoory-backend
+          # Same as the image's CMD, minus the migrations (done above).
+          command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000",
+                    "--proxy-headers", "--forwarded-allow-ips=*"]
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom:
+            - configMapRef: { name: memoory-config }
+            - configMapRef: { name: site }        # GOOGLE_CLIENT_ID
+            - secretRef: { name: memoory-secrets } # DATABASE_URL, JWT_SECRET, API key...
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          # Up to ~2.5 min to start (embedding model loads, first request).
+          startupProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 5
+            failureThreshold: 30
+          livenessProbe:          # restart the pod if the process hangs
+            httpGet: { path: /health, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 5
+          readinessProbe:         # send traffic only when Postgres + storage answer
+            httpGet: { path: /health/ready, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            requests: { cpu: 250m, memory: 512Mi }
+            limits: { memory: 2Gi }      # OCR + embedding model + uploads
