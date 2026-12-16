@@ -136,8 +136,9 @@ jobs:
             python -c "import app.main, app.worker, app.seed; print(\"imports ok\")" &&
             python -c "from app.embeddings import get_embedder; v = get_embedder().embed_query(\"is the motor covered\"); assert len(v) == 384; print(\"model ok\", len(v))"'
 
-      # Smoke test: nginx starts, writes config.js, serves the app, falls back to
-      # index.html for app routes, sends the security headers, and refuses a bad setting.
+      # Smoke test: nginx starts (even with no backend), writes config.js, serves the
+      # app, falls back to index.html for app routes, sends the security headers,
+      # and refuses a bad setting.
       - name: Smoke test frontend image
         if: matrix.service == 'frontend'
         run: |
@@ -150,6 +151,8 @@ jobs:
           curl -fs http://localhost:8080/config.js | grep -q 'ci-test.apps.googleusercontent.com'
           curl -fsI http://localhost:8080/ | grep -qi 'x-content-type-options: nosniff'
           docker logs web 2>&1 | grep -q 'wrote config.js'
+          # No backend in this test: nginx must still run, and /api answers 502 (Bad Gateway).
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/health)" = "502"
           # A bad setting must stop the container (non-zero exit), not hang (124 = timeout).
           set +e
           timeout 30 docker run --rm -e API_URL='x";alert(1)//' memoory-frontend:ci

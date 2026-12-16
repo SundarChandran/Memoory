@@ -27,7 +27,11 @@ COPY nginx/40-runtime-config.sh /docker-entrypoint.d/40-runtime-config.sh
 COPY --from=build /app/dist /usr/share/nginx/html
 
 # Settings read at container start (not baked in), so one image fits every environment.
-ENV BACKEND_URL=http://backend:8000 \
+# BACKEND_URL: nginx's resolver doesn't use resolv.conf "search" domains, so in
+# Kubernetes give the full name, e.g. http://backend.memoory.svc.cluster.local:8000
+# NGINX_ENTRYPOINT_LOCAL_RESOLVERS: the image reads the DNS server from resolv.conf.
+ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1 \
+    BACKEND_URL=http://backend:8000 \
     API_URL=/api \
     GOOGLE_CLIENT_ID=""
 
