@@ -23,7 +23,7 @@ mv "$DIR/$name.tmp" "$DIR/$name"
 echo "Backup written: $name ($(du -h "$DIR/$name" | cut -f1))"
 
 # Keep the newest $KEEP backups (names sort by date), delete the rest.
-ls -1 "$DIR"/memoory-*.dump | sort -r | tail -n +"$((KEEP + 1))" | while read -r old; do
+printf '%s\n' "$DIR"/memoory-*.dump | sort -r | tail -n +"$((KEEP + 1))" | while read -r old; do
   rm -f -- "$old"
   echo "Removed old backup: $(basename "$old")"
 done
