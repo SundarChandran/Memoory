@@ -1,5 +1,6 @@
 import hashlib
 import math
+import os
 import re
 import uuid
 
@@ -25,7 +26,14 @@ def db_available() -> bool:
 
 @pytest.fixture
 def needs_db(db_available):
+    """Skip database tests when Postgres isn't running (local convenience).
+
+    In CI, REQUIRE_DB=1 turns that skip into a failure, so a broken database
+    setup can't make the build green by quietly skipping half the tests.
+    """
     if not db_available:
+        if os.environ.get("REQUIRE_DB") == "1":
+            pytest.fail("Postgres not reachable and REQUIRE_DB=1")
         pytest.skip("Postgres not reachable (run docker compose up db)")
 
 

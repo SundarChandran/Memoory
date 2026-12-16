@@ -1,5 +1,7 @@
 # bill-doc-assistant
 
+[![CI](https://github.com/SundarChandran/Memoory/actions/workflows/ci.yml/badge.svg)](https://github.com/SundarChandran/Memoory/actions/workflows/ci.yml)
+
 Household product lifecycle tracker. Upload your bills and warranty cards. The app tracks warranty, guarantee and safe-usage lifespan, reminds you before anything expires, and answers questions from your documents (RAG).
 
 **Stack:** React · FastAPI · Postgres + pgvector · SeaweedFS (S3) · Tesseract · Claude Haiku 5.5 / Ollama · YAML workflows · MCP · A2A · k3s · GitHub Actions
@@ -106,5 +108,19 @@ npm run dev        # http://localhost:5173 (reads VITE_GOOGLE_CLIENT_ID from fro
 npm test
 ```
 
+## CI
+
+`.github/workflows/ci.yml` runs on every pull request and every push to `main`:
+
+| Job | What it checks |
+|---|---|
+| Backend | `ruff` lint, migrations up, models match migrations (`alembic check`), all tests against a real Postgres + pgvector (DB tests must run, never skip), migrations down and up again |
+| Frontend | `npm ci`, tests, production build |
+| Docker | both images build (layer cache between runs) |
+
+CI never calls the Anthropic API (tests mock the LLM) and never downloads the embedding model in tests.
+
+**Block merging until CI is green:** GitHub → Settings → Branches → Add branch ruleset (or classic rule) for `main` → *Require status checks to pass* → select the three jobs → Save.
+
 ## Status
-🚧 Login, products with covers (warranty, guarantee, parts, insurance, AMC), bill upload (OCR + LLM, multiple documents, duplicate check) and Ask (RAG with citations) done. Daily worker + notifications (YAML rules) done. Next: CI (GitHub Actions).
+🚧 Login, products with covers (warranty, guarantee, parts, insurance, AMC), bill upload (OCR + LLM, multiple documents, duplicate check) and Ask (RAG with citations) done. Daily worker + notifications (YAML rules) done. CI (GitHub Actions) done. Next: deployment (k3s on Oracle Cloud).

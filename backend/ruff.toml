@@ -1,0 +1,6 @@
+# Lint rules: real bugs only (syntax errors, undefined names, unused imports/variables).
+# Style is left to the editor; this check should never fail for formatting.
+target-version = "py312"
+
+[lint]
+select = ["E9", "F"]
