@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.llm import LLMError, extract_bill
 from app.models import Document, ExtractionStatus, Product
 from app.ocr import OcrError, extract_text
-from app.products import COVER_FIELDS, REQUIRED_FIELDS, find_missing
+from app.products import REQUIRED_FIELDS, SHORTCUTS, find_missing
 
 log = logging.getLogger("memoory.extraction")
 
@@ -27,13 +27,13 @@ DEFAULT_QUESTIONS = {
     "purchase_date": "When did you buy it?",
     "store": "Which shop or website did you buy it from?",
     "cost": "How much did it cost (in ₹)?",
-    "warranty_years": "Does it have a warranty or a guarantee? For how many years?",
+    "cover": "Does it have a warranty or a guarantee? For how many years?",
 }
 MAX_QUESTION_CHARS = 200
 
 # Fields a later document (e.g. a guarantee slip) may fill on an existing product.
 SUGGESTABLE_FIELDS = ("brand", "model", "serial_number", "purchase_date", "store",
-                      "invoice_number", "cost", *COVER_FIELDS, "service_center_contact")
+                      "invoice_number", "cost", *SHORTCUTS, "service_center_contact")
 
 
 @dataclass
@@ -58,7 +58,7 @@ def build_questions(fields: dict, llm_questions: dict[str, str]) -> list[dict]:
         llm_questions: Field name -> the LLM's question.
 
     Returns:
-        [{"field": "warranty_years", "question": "..."}, ...] in QUESTION_FIELDS order.
+        [{"field": "cover", "question": "..."}, ...] in QUESTION_FIELDS order.
     """
     missing = ({"name"} - fields.keys()) | set(find_missing(fields))
     questions = []
@@ -133,7 +133,9 @@ def suggest_updates(product: Product, fields: dict) -> dict:
 
     We never overwrite what the product already has: the user decides. So a
     guarantee slip uploaded later can *fill* `guarantee_years`, but can't
-    silently change the purchase date.
+    silently change the purchase date. New covers (e.g. a compressor cover
+    on a warranty card) are suggested under "covers" unless the product
+    already has a cover of the same kind and name.
 
     Args:
         product: The existing product.
@@ -142,7 +144,13 @@ def suggest_updates(product: Product, fields: dict) -> dict:
     Returns:
         Field name -> suggested value, only for empty product fields.
     """
-    return {
+    suggestions = {
         name: fields[name] for name in SUGGESTABLE_FIELDS
         if name in fields and getattr(product, name) is None
     }
+    have = {(c.kind.value, (c.name or "").lower()) for c in product.covers}
+    new_covers = [c for c in fields.get("covers", [])
+                  if (c["kind"], (c.get("name") or "").lower()) not in have]
+    if new_covers:
+        suggestions["covers"] = new_covers
+    return suggestions

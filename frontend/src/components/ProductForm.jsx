@@ -66,7 +66,9 @@ export default function ProductForm({ onSave, onSaved, initial = {}, questions =
   const [error, setError] = useState(null);
   // Fields waiting for "Save anyway" after a possible-duplicate warning.
   const [pendingDuplicate, setPendingDuplicate] = useState(null);
-  const questionFor = Object.fromEntries(questions.map((q) => [q.field, q.question]));
+  // The "cover" question is answered in the warranty / guarantee inputs.
+  const questionFor = Object.fromEntries(
+    questions.map((q) => [q.field === "cover" ? "warranty_years" : q.field, q.question]));
   // The cover question is about warranty OR guarantee, so highlight both inputs.
   const highlighted = new Set(Object.keys(questionFor));
   if (highlighted.has("warranty_years")) highlighted.add("guarantee_years");

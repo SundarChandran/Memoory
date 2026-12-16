@@ -15,8 +15,8 @@ import anthropic
 from pydantic import Field, ValidationError
 
 from app.config import settings
-from app.models import DocType
-from app.schemas import ProductFields
+from app.models import CoverKind, DocType
+from app.schemas import CoverIn, CoverShortcuts, ProductFields
 
 log = logging.getLogger("memoory.llm")
 
@@ -34,12 +34,16 @@ Rules:
 - If the bill lists several items, record the main (most expensive) product.
 - Dates: YYYY-MM-DD. Indian bills usually write day first (02/11/2026 = 2 November 2026).
 - cost: the final amount paid for this product, as a number without currency symbols or commas.
-- warranty_years / guarantee_years: only if the bill states them. 6 months = 0.5.
-  Warranty = free repair, guarantee = replacement. Indian products often have only one of them.
+- warranty_years / guarantee_years: the product's own warranty / guarantee, only if stated.
+  6 months = 0.5. Warranty = free repair, guarantee = replacement. Indian products often
+  have only one of them.
+- covers: any OTHER cover stated, e.g. {"kind": "part", "name": "Compressor", "years": 10},
+  an extended warranty, an AMC, or an insurance policy (with its insurer as provider, the
+  policy number, and its exact start_date and end_date). Give years or end_date, not both.
 - currency: a 3-letter code, INR unless the bill shows another currency.
 - questions: for each of name, purchase_date, store, cost that you set to null, write one
   short, friendly question asking the user for it. Use the product name when you know it.
-  Only if BOTH warranty_years and guarantee_years are null, add a "warranty_years" question
+  Only if there is no warranty, guarantee or other cover at all, add a "cover" question
   that asks about warranty or guarantee (for example "Did the TV come with a warranty or a
   guarantee? For how many years?").
 - documents: for each document index, its type: bill, warranty_card, guarantee_card,
@@ -69,6 +73,24 @@ BILL_TOOL = {
             "warranty_years": _NULLABLE_NUMBER,
             "guarantee_years": _NULLABLE_NUMBER,
             "service_center_contact": _NULLABLE_STRING,
+            "covers": {
+                "type": "array",
+                "description": "Covers other than the main warranty/guarantee",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "kind": {"type": "string", "enum": [k.value for k in CoverKind]},
+                        "name": {**_NULLABLE_STRING, "description": "e.g. Compressor, Motor"},
+                        "provider": _NULLABLE_STRING,
+                        "policy_number": _NULLABLE_STRING,
+                        "start_date": {**_NULLABLE_STRING, "description": "YYYY-MM-DD"},
+                        "years": _NULLABLE_NUMBER,
+                        "end_date": {**_NULLABLE_STRING, "description": "YYYY-MM-DD"},
+                        "premium": _NULLABLE_NUMBER,
+                    },
+                    "required": ["kind"],
+                },
+            },
             "documents": {
                 "type": "array",
                 "description": "The type of each document, by its index",
@@ -93,7 +115,7 @@ BILL_TOOL = {
 }
 
 
-class ExtractedBill(ProductFields):
+class ExtractedBill(ProductFields, CoverShortcuts):
     """Validation rules for what the LLM returns. Same rules as a user's input.
 
     Unlike `ProductCreate`, the name may be missing (the user is then asked).
@@ -137,16 +159,42 @@ def clean_fields(raw: dict) -> dict:
         for key, value in raw.items()
         if key in ExtractedBill.model_fields
     }
-    data = {key: value for key, value in data.items() if value not in (None, "")}
+    data = {key: value for key, value in data.items() if value not in (None, "", [])}
+    if "covers" in data:
+        data["covers"] = clean_covers(data["covers"])
     for _ in range(len(data) + 1):  # each pass removes at least one bad field
         try:
             bill = ExtractedBill.model_validate(data)
-            return bill.model_dump(mode="json", exclude_none=True)
+            dumped = bill.model_dump(mode="json", exclude_none=True)
+            if not dumped.get("covers"):
+                dumped.pop("covers", None)
+            return dumped
         except ValidationError as exc:
             for error in exc.errors():
                 if error["loc"]:
                     data.pop(error["loc"][0], None)
     return {}
+
+
+def clean_covers(raw: object) -> list[dict]:
+    """Keep only the covers that pass validation (each one checked on its own).
+
+    Args:
+        raw: The `covers` list Claude returned.
+
+    Returns:
+        Valid covers as JSON-ready dicts (empty values left out).
+    """
+    covers = []
+    for item in raw if isinstance(raw, list) else []:
+        if not isinstance(item, dict):
+            continue
+        values = {k: v for k, v in item.items() if v not in (None, "")}
+        try:
+            covers.append(CoverIn.model_validate(values).model_dump(mode="json", exclude_none=True))
+        except ValidationError:
+            continue
+    return covers
 
 
 def get_client() -> anthropic.Anthropic:

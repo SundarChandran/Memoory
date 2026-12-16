@@ -1,8 +1,9 @@
 """Add sample products (with synthetic bill PDFs) to one user's account.
 
-All data is made up: invented invoice numbers, stores and prices. Dates are
-set relative to today, so the demo always shows every case: warranty ending
-soon, cover ended (Archive), past lifespan, guarantee active, guarantee ended.
+All data is made up: invented invoice and policy numbers, prices and the car
+registration. Dates are set relative to today, so the demo always shows every
+case: cover ending soon, cover ended (Archive), past lifespan, guarantee
+active, guarantee ended, a part cover, and yearly insurance with history.
 
 Usage (inside Docker; log in once with Google first so your user exists):
     docker compose exec backend python -m app.seed you@gmail.com
@@ -22,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import SessionLocal
-from app.models import Document, DocType, ExtractionStatus, Product, User
+from app.models import CoverKind, Document, DocType, ExtractionStatus, Product, User
 from app.products import apply_fields, refresh_derived
 from app.rag import index_documents_safely
 from app.storage import get_s3
@@ -35,6 +36,19 @@ class SeedDoc:
     """A synthetic document: its type and the lines printed on it."""
     doc_type: DocType
     lines: list[str]
+
+
+@dataclass
+class SeedCover:
+    """An extra cover. Either `years` (from purchase), or exact dates relative to today."""
+    kind: CoverKind
+    name: str | None = None
+    years: str | None = None
+    start_days_ago: int | None = None   # for policies with exact dates (insurance)
+    length_days: int | None = None
+    provider: str | None = None
+    policy_number: str | None = None
+    premium: str | None = None
 
 
 @dataclass
@@ -51,6 +65,7 @@ class SeedProduct:
     lifespan_years: str | None = None
     category: str = "electronics"
     extra_docs: list[SeedDoc] = field(default_factory=list)
+    covers: list[SeedCover] = field(default_factory=list)
 
 
 SAMPLES = [
@@ -73,18 +88,20 @@ SAMPLES = [
     # Bought ~9.7 years ago, 8-year safe lifespan -> "Past expected lifespan" (Archive).
     SeedProduct("Diet 3D 40i Air Cooler", "Symphony", "Diet 3D 40i", 3545, "Vasanth & Co, Tambaram",
                 "9499", "1", lifespan_years="8", category="appliances"),
-    # 1-year product warranty over (Archive), compressor still covered: only in the card text.
+    # 1-year product warranty over, but the 10-year compressor cover keeps it Active.
     SeedProduct("1.5 Ton 5 Star Inverter Split AC", "Hitachi", "RSOG518HFEA", 640,
                 "Vivek's, Anna Nagar", "46990", "1", lifespan_years="10", category="appliances",
+                covers=[SeedCover(CoverKind.part, "Compressor", years="10")],
                 extra_docs=[SeedDoc(DocType.warranty_card, [
                     "Hitachi Air Conditioning - Warranty Card",
                     "Model: RSOG518HFEA",
                     "Comprehensive warranty: 1 year on the product.",
                     "Compressor warranty: 10 years from date of purchase.",
                     "Service centre: 1800 102 0124"])]),
-    # Warranty ends in ~25 days -> badge; compressor covered for 10 years (card text).
+    # Warranty ends in ~25 days -> badge; compressor covered for 10 years.
     SeedProduct("236L Double Door Refrigerator", "Godrej", "RT EONVIBE 266B", 340,
                 "Croma, Porur", "26490", "1", lifespan_years="12", category="appliances",
+                covers=[SeedCover(CoverKind.part, "Compressor", years="10")],
                 extra_docs=[SeedDoc(DocType.warranty_card, [
                     "Godrej Appliances - Warranty Card",
                     "Model: RT EONVIBE 266B",
@@ -98,6 +115,26 @@ SAMPLES = [
                     "Model: Indus IC-125",
                     "1 year replacement guarantee on manufacturing defects.",
                     "Coil and PCB covered. Glass top not covered."])]),
+    # Car: maker's warranty over; insurance renewed yearly. Last year's policy is
+    # history, this year's ends in ~9 days -> "Insurance ends in N days".
+    SeedProduct("Swift VXi", "Maruti Suzuki", "Swift VXi 2023", 1100, "Popular Maruti, Guindy",
+                "685000", "2", lifespan_years="15", category="vehicles",
+                covers=[
+                    SeedCover(CoverKind.insurance, "Comprehensive car insurance", start_days_ago=721,
+                              length_days=365, provider="ICICI Lombard",
+                              policy_number="SEED-POL-3001-2025", premium="14250"),
+                    SeedCover(CoverKind.insurance, "Comprehensive car insurance", start_days_ago=356,
+                              length_days=365, provider="ICICI Lombard",
+                              policy_number="SEED-POL-3001-2026", premium="13890"),
+                ],
+                extra_docs=[SeedDoc(DocType.other, [
+                    "ICICI Lombard - Motor Insurance Policy Schedule (sample data)",
+                    "Policy No: SEED-POL-3001-2026",
+                    "Vehicle: Maruti Suzuki Swift VXi, TN 09 AB 1234",
+                    "Cover: Comprehensive (own damage + third party)",
+                    "Zero depreciation add-on: included",
+                    "Premium: Rs. 13,890.00",
+                    "No Claim Bonus: 25%"])]),
 ]
 
 
@@ -133,6 +170,20 @@ def text_pdf(lines: list[str]) -> bytes:
     out += (f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\n"
             f"startxref\n{xref}\n%%EOF\n").encode()
     return out
+
+
+def cover_fields(cover: SeedCover, today: date) -> dict:
+    """Turn a SeedCover into cover fields with real dates."""
+    fields = {"kind": cover.kind, "name": cover.name, "provider": cover.provider,
+              "policy_number": cover.policy_number,
+              "premium": cover.premium and Decimal(cover.premium)}
+    if cover.years:
+        fields["years"] = Decimal(cover.years)
+    else:
+        start = today - timedelta(days=cover.start_days_ago)
+        fields["start_date"] = start
+        fields["end_date"] = start + timedelta(days=cover.length_days - 1)
+    return fields
 
 
 def bill_lines(sample: SeedProduct, bought: date, invoice: str) -> list[str]:
@@ -178,6 +229,7 @@ def seed(db: Session, user: User, today: date | None = None) -> int:
             "warranty_years": sample.warranty_years and Decimal(sample.warranty_years),
             "guarantee_years": sample.guarantee_years and Decimal(sample.guarantee_years),
             "lifespan_years": sample.lifespan_years and Decimal(sample.lifespan_years),
+            "covers": [cover_fields(c, today) for c in sample.covers],
         })
         refresh_derived(product, today)
         db.add(product)

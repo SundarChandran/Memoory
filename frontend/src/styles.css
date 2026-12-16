@@ -107,3 +107,19 @@ button:disabled, .button.disabled { opacity: 0.6; cursor: default; }
   gap: 0.25rem; font-size: 0.75rem; font-weight: 600; color: #1e8e3e; background: #e6f4ea;
   padding: 0.15rem 0.5rem 0.15rem 0.25rem; border-radius: 999px; }
 .product-list > li.card:has(.guarantee-tick) .card-head { padding-right: 6.5rem; }
+
+/* Covers on a product card */
+.covers { margin: 0.5rem 0; font-size: 0.85rem; }
+.covers ul { list-style: none; padding: 0; margin: 0 0 0.25rem; }
+.covers li { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem;
+  padding: 0.3rem 0; border-top: 1px solid var(--line); }
+.covers li.ended { opacity: 0.6; }
+.cover-details { display: block; color: var(--muted); font-size: 0.8rem; }
+button.icon { border: none; background: none; padding: 0 0.25rem; color: var(--muted); font-size: 1rem; line-height: 1.2; }
+button.icon:hover { color: var(--error); }
+button.link { border: none; background: none; padding: 0.25rem 0; color: var(--accent); font-size: 0.85rem; }
+.cover-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.4rem 0.5rem; margin-top: 0.4rem;
+  padding: 0.5rem; border: 1px solid var(--line); border-radius: 6px; }
+.cover-form label { display: flex; flex-direction: column; gap: 0.15rem; font-size: 0.8rem; }
+.cover-form input, .cover-form select { width: 100%; min-width: 0; font: inherit; padding: 0.3rem; border: 1px solid var(--line); border-radius: 6px; }
+.cover-form .actions, .cover-form .error { grid-column: 1 / -1; }

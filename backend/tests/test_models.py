@@ -68,6 +68,36 @@ def test_vector_search_returns_closest_chunk_for_user(db):
     assert best.content == "motor covered 10 years"
 
 
+def test_vector_search_finds_own_chunks_even_when_others_are_closer(db):
+    """Regression: an approximate (HNSW) index searched all users first and then
+    filtered by user, so many closer chunks of OTHER users hid this user's."""
+    from app.rag import vector_search
+    me, other = _user(db, 1), _user(db, 2)
+    query = [1.0] + [0.0] * (EMBEDDING_DIM - 1)
+    mine = [0.6, 0.8] + [0.0] * (EMBEDDING_DIM - 2)
+    for user, vector, count in ((other, query, 60), (me, mine, 1)):
+        doc = Document(user_id=user.id, file_key=f"{user.id}/x.pdf", filename="x.pdf",
+                       mime_type="application/pdf", size_bytes=1)
+        db.add(doc)
+        db.flush()
+        db.add_all(DocumentChunk(document_id=doc.id, user_id=user.id, chunk_index=i,
+                                 content="x", embedding=vector) for i in range(count))
+    db.flush()
+    found = vector_search(db, me.id, query, k=5)
+    assert len(found) == 1
+
+
+def test_no_approximate_vector_index_on_chunks(db):
+    """Guard: HNSW / IVFFlat search all users' vectors before the user_id filter,
+    so whether a user's chunks are found would depend on the query planner.
+    Keep vector search exact per user (see app/models.py)."""
+    from sqlalchemy import text
+    approximate = db.scalars(text(
+        "SELECT indexname FROM pg_indexes WHERE tablename = 'document_chunks' "
+        "AND (indexdef ILIKE '%hnsw%' OR indexdef ILIKE '%ivfflat%')")).all()
+    assert approximate == []
+
+
 def test_notification_dedupe(db):
     u = _user(db)
     p = Product(user_id=u.id, name="TV")

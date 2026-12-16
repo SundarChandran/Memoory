@@ -9,10 +9,10 @@ from sqlalchemy.orm import Session, selectinload
 from app.auth import current_user
 from app.db import get_db
 from app.duplicates import reject_duplicates
-from app.models import Product, ProductStatus, User
+from app.models import Cover, Product, ProductStatus, User
 from app.products import apply_fields, refresh_derived
 from app.rag import index_documents_safely
-from app.schemas import ProductCreate, ProductOut, ProductUpdate
+from app.schemas import CoverIn, ProductCreate, ProductOut, ProductUpdate
 
 router = APIRouter(prefix="/products", tags=["products"])
 
@@ -73,7 +73,7 @@ def list_products(
     """
     # selectinload: fetch all products' documents in one extra query, not one per product.
     query = select(Product).where(Product.user_id == user.id).options(
-        selectinload(Product.documents))
+        selectinload(Product.documents), selectinload(Product.covers))
     if product_status is not None:
         query = query.where(Product.status == product_status)
     return db.scalars(query.order_by(Product.created_at.desc())).all()
@@ -123,4 +123,43 @@ def mark_replaced(product_id: uuid.UUID, db: Session = Depends(get_db),
         product.replaced_at = datetime.now(UTC)
         db.commit()
         db.refresh(product)
+    return product
+
+
+@router.post("/{product_id}/covers", response_model=ProductOut, status_code=status.HTTP_201_CREATED)
+def add_cover(product_id: uuid.UUID, body: CoverIn, db: Session = Depends(get_db),
+              user: User = Depends(current_user)):
+    """Add a cover, e.g. this year's car insurance or a 10-year compressor cover.
+
+    A renewal is just a new cover; the old one stays as history. The status is
+    recomputed, so a product in Archive moves back to Active if the new cover
+    is still running.
+
+    Returns:
+        The product with all its covers.
+    """
+    product = _get_owned(db, user, product_id)
+    product.covers.append(Cover(user_id=user.id, **body.model_dump()))
+    refresh_derived(product)
+    db.commit()
+    db.refresh(product)
+    return product
+
+
+@router.delete("/{product_id}/covers/{cover_id}", response_model=ProductOut)
+def delete_cover(product_id: uuid.UUID, cover_id: uuid.UUID, db: Session = Depends(get_db),
+                 user: User = Depends(current_user)):
+    """Remove one cover (e.g. entered by mistake) and recompute the status.
+
+    Raises:
+        HTTPException 404: The cover isn't on this user's product.
+    """
+    product = _get_owned(db, user, product_id)
+    cover = next((c for c in product.covers if c.id == cover_id), None)
+    if cover is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Cover not found")
+    product.covers.remove(cover)  # delete-orphan deletes the row
+    refresh_derived(product)
+    db.commit()
+    db.refresh(product)
     return product

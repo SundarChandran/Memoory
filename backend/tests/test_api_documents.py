@@ -33,7 +33,7 @@ def pipeline():
          patch("app.extraction.extract_bill") as llm_call:
         llm_call.return_value = BillExtraction(
             fields=dict(WASHER),
-            questions={"warranty_years": "Did the washer come with a warranty or a guarantee?"},
+            questions={"cover": "Did the washer come with a warranty or a guarantee?"},
             doc_types={0: DocType.bill},
         )
         yield ocr, llm_call
@@ -60,7 +60,7 @@ def test_upload_extracts_fields_and_asks_for_missing_ones(make_user, s3, pipelin
     body = r.json()
     assert body["status"] == "review"
     assert body["fields"]["name"] == "LG Washing Machine"
-    assert body["questions"] == [{"field": "warranty_years",
+    assert body["questions"] == [{"field": "cover",
                                   "question": "Did the washer come with a warranty or a guarantee?"}]
     doc = body["documents"][0]
     assert doc["filename"] == "LG_bill.pdf" and doc["doc_type"] == "bill"
@@ -249,3 +249,42 @@ def test_other_users_documents_and_products_are_hidden(make_user, s3, pipeline):
 ])
 def test_safe_filename(raw, safe):
     assert documents.safe_filename(raw) == safe
+
+
+def test_warranty_card_added_later_suggests_a_part_cover_once(make_user, s3, pipeline):
+    client = make_user()
+    product = confirm(client, upload(client).json()).json()
+
+    _, llm_call = pipeline
+    llm_call.return_value = BillExtraction(
+        fields={"covers": [{"kind": "part", "name": "Compressor", "years": "10"}]},
+        doc_types={0: DocType.warranty_card})
+    attach = lambda: client.post(f"/products/{product['id']}/documents",  # noqa: E731
+                                 files=[("files", ("card.png", PNG_BYTES, "image/png"))]).json()
+    suggestions = attach()["suggestions"]
+    assert suggestions == {"covers": [{"kind": "part", "name": "Compressor", "years": "10"}]}
+
+    # "Apply" = PATCH with the suggestions; covers in a PATCH are added.
+    updated = client.patch(f"/products/{product['id']}", json=suggestions).json()
+    part = [c for c in updated["covers"] if c["kind"] == "part"]
+    assert part[0]["name"] == "Compressor" and part[0]["end_date"] == "2036-11-02"
+
+    assert "covers" not in attach()["suggestions"]   # already there: not suggested again
+
+
+def test_cover_endpoints(make_user, s3, pipeline):
+    client = make_user()
+    product = confirm(client, upload(client).json(), {**WASHER, "warranty_years": "1"}).json()
+
+    bad = client.post(f"/products/{product['id']}/covers", json={"kind": "insurance"})
+    assert bad.status_code == 422                       # needs years or an end date
+    r = client.post(f"/products/{product['id']}/covers", json={
+        "kind": "amc", "provider": "LG Care", "start_date": "2027-11-02", "end_date": "2028-11-01",
+        "premium": "2499"})
+    assert r.status_code == 201
+    amc = next(c for c in r.json()["covers"] if c["kind"] == "amc")
+
+    other = make_user()
+    assert other.delete(f"/products/{product['id']}/covers/{amc['id']}").status_code == 404
+    left = client.delete(f"/products/{product['id']}/covers/{amc['id']}").json()["covers"]
+    assert [c["kind"] for c in left] == ["warranty"]

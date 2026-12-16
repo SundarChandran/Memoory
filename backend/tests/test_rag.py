@@ -14,8 +14,8 @@ from app import embeddings, rag
 from app.db import SessionLocal
 from app.embeddings import EmbeddingError
 from app.llm import LLMAnswer, LLMError
-from app.models import Document, DocumentChunk, DocType, Product, User
-from app.products import refresh_derived
+from app.models import CoverKind, Document, DocumentChunk, DocType, Product, User
+from app.products import apply_fields, refresh_derived
 
 WASHER_BILL = """CHENNAI ELECTRONICS
 Invoice No: INV-1042
@@ -67,12 +67,17 @@ def test_keyword_terms_are_safe_for_tsquery():
 
 
 def test_product_facts_include_calculated_dates():
-    product = Product(name="LG Washer", brand="LG", purchase_date=date(2026, 11, 2),
-                      warranty_years=Decimal(2), cost=Decimal("45999.00"))
+    product = Product(name="LG Washer", brand="LG")
+    apply_fields(product, {
+        "purchase_date": date(2026, 11, 2), "warranty_years": Decimal(2), "cost": Decimal("45999.00"),
+        "covers": [{"kind": CoverKind.part, "name": "Motor", "years": Decimal(10)},
+                   {"kind": CoverKind.insurance, "end_date": date(2027, 1, 1),
+                    "provider": "Acko", "policy_number": "P-1"}]})
     refresh_derived(product, today=date(2026, 12, 16))
     facts = rag.product_facts(product)
-    assert "warranty: 2 years, ends 2028-11-02" in facts
-    assert "guarantee: none recorded" in facts
+    assert "cover: warranty, 2 years, ends 2028-11-02" in facts
+    assert "cover: Motor part cover, 10 years, ends 2036-11-02" in facts
+    assert "cover: insurance, ends 2027-01-01, by Acko, policy P-1" in facts
     assert "₹45999.00" in facts and "status: Active" in facts
 
 
@@ -90,7 +95,8 @@ def library(needs_db):
         db.flush()
 
         def product_with_docs(user, name, brand, docs, **fields):
-            product = Product(user_id=user.id, name=name, brand=brand, **fields)
+            product = Product(user_id=user.id, name=name, brand=brand)
+            apply_fields(product, fields)
             refresh_derived(product)
             db.add(product)
             db.flush()

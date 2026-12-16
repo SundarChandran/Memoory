@@ -19,6 +19,8 @@ const PRODUCT = {
   id: "p1", name: "Washing machine", brand: "LG", model: null, status: "active",
   purchase_date: "2026-01-10", warranty_end_date: "2028-01-10", guarantee_end_date: null,
   lifespan_exceeded: false, missing_fields: ["store"],
+  covers: [{ id: "c1", kind: "warranty", name: null, provider: null, policy_number: null,
+    start_date: null, years: "2.0", end_date: "2028-01-10", premium: null }],
 };
 
 /**
@@ -276,8 +278,10 @@ describe("App", () => {
     mockBackend({
       "GET /auth/me": [200, USER],
       "GET /products?status=active": [200, [
-        { ...PRODUCT, id: "p1", name: "Induction Cooktop", guarantee_end_date: "2099-01-01" },
-        { ...PRODUCT, id: "p2", name: "Earbuds", guarantee_end_date: "2020-01-01" },
+        { ...PRODUCT, id: "p1", name: "Induction Cooktop",
+          covers: [{ id: "g1", kind: "guarantee", name: null, end_date: "2099-01-01" }] },
+        { ...PRODUCT, id: "p2", name: "Earbuds",
+          covers: [{ id: "g2", kind: "guarantee", name: null, end_date: "2020-01-01" }] },
       ]],
     });
     render(<App />);
@@ -285,6 +289,39 @@ describe("App", () => {
     const ticks = screen.getAllByRole("img", { name: /Guarantee active until/ });
     expect(ticks).toHaveLength(1);
     expect(ticks[0].closest("li")).toHaveTextContent("Induction Cooktop");
+  });
+
+  it("shows covers, warns before the soonest one ends, and adds an insurance renewal", async () => {
+    const soon = new Date();
+    soon.setDate(soon.getDate() + 9);
+    const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const car = {
+      ...PRODUCT, id: "car", name: "Swift VXi", covers: [
+        { id: "i1", kind: "insurance", name: null, provider: "ICICI Lombard", policy_number: "P-2025",
+          end_date: "2025-12-24" },
+        { id: "i2", kind: "insurance", name: null, provider: "ICICI Lombard", policy_number: "P-2026",
+          end_date: iso(soon) },
+      ],
+    };
+    const fetchMock = mockBackend({
+      "GET /auth/me": [200, USER],
+      "GET /products?status=active": [200, [car]],
+      "POST /products/car/covers": [201, car],
+    });
+    render(<App />);
+    expect(await screen.findByText("Insurance ends in 9 days")).toBeInTheDocument();
+    const covers = screen.getByRole("list", { name: "Covers" });
+    expect(covers).toHaveTextContent("ended");          // last year's policy kept as history
+    expect(covers).toHaveTextContent("Policy P-2026");
+
+    await userEvent.click(screen.getByText("+ Add cover"));
+    await userEvent.type(screen.getByLabelText("Provider"), "ICICI Lombard");
+    await userEvent.type(screen.getByLabelText("Start date"), "2027-01-01");
+    await userEvent.type(screen.getByLabelText("End date"), "2027-12-31");
+    await userEvent.click(screen.getByText("Save cover"));
+    expect(await waitForBody(fetchMock, "/products/car/covers")).toEqual({
+      kind: "insurance", provider: "ICICI Lombard", start_date: "2027-01-01", end_date: "2027-12-31",
+    });
   });
 });
 

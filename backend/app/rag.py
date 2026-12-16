@@ -139,7 +139,11 @@ def keyword_terms(question: str) -> list[str]:
 
 
 def vector_search(db: Session, user_id: uuid.UUID, vector: list[float], k: int) -> list[uuid.UUID]:
-    """Ids of the user's k chunks closest in meaning to the question."""
+    """Ids of the user's k chunks closest in meaning to the question.
+
+    Exact search: Postgres reads only this user's chunks (user_id index) and
+    sorts them by cosine distance. No approximate (HNSW) index, see models.py.
+    """
     return list(db.scalars(
         select(DocumentChunk.id).where(DocumentChunk.user_id == user_id)
         .order_by(DocumentChunk.embedding.cosine_distance(vector)).limit(k)))
@@ -222,16 +226,33 @@ def related_products(db: Session, user_id: uuid.UUID, question: str,
     return list(products.values())[:MATCHED_FACTS_LIMIT + len(chunks)]
 
 
+COVER_LABELS = {"warranty": "warranty", "guarantee": "guarantee",
+                "extended_warranty": "extended warranty", "part": "part cover",
+                "insurance": "insurance", "amc": "AMC (maintenance contract)"}
+
+
+def cover_text(cover) -> str:
+    """One cover in words, e.g. "Compressor part cover, 10 years, ends 2035-11-02"."""
+    label = COVER_LABELS[cover.kind.value]
+    parts = [f"{cover.name} {label}" if cover.name else label]
+    if cover.years is not None:
+        parts.append(f"{cover.years} years")
+    parts.append(f"ends {cover.end_date or 'unknown'}")
+    if cover.provider:
+        parts.append(f"by {cover.provider}")
+    if cover.policy_number:
+        parts.append(f"policy {cover.policy_number}")
+    if cover.premium is not None:
+        parts.append(f"premium ₹{cover.premium}")
+    return ", ".join(parts)
+
+
 def product_facts(product: Product) -> str:
     """One line of facts about a product, with end dates already calculated."""
     def show(value, unit=""):
         return f"{value}{unit}" if value is not None else "unknown"
 
-    cover = []
-    for label, years, end in (("warranty", product.warranty_years, product.warranty_end_date),
-                              ("guarantee", product.guarantee_years, product.guarantee_end_date)):
-        cover.append(f"{label}: none recorded" if years is None
-                     else f"{label}: {years} years, ends {show(end)}")
+    cover = [f"cover: {cover_text(c)}" for c in product.covers] or ["cover: none recorded"]
     page = {"active": "Active", "warranty_expired": "Archive (cover ended)",
             "replaced": "Replaced"}[product.status.value]
     parts = [
