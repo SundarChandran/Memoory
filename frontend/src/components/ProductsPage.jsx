@@ -7,7 +7,9 @@ import ProductForm from "./ProductForm.jsx";
 import UploadBill from "./UploadBill.jsx";
 
 // Tab label -> backend status. "Archive" holds products whose cover has ended.
+// "All" sends no status filter.
 export const TABS = [
+  { label: "All", status: "all" },
   { label: "Active", status: "active" },
   { label: "Archive", status: "warranty_expired" },
   { label: "Replaced", status: "replaced" },
@@ -15,7 +17,7 @@ export const TABS = [
 
 /** Products screen: tabs for Active / Archive / Replaced, the list, and the add panels. */
 export default function ProductsPage() {
-  const [tab, setTab] = useState(TABS[0].status);
+  const [tab, setTab] = useState("active");
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -32,7 +34,7 @@ export default function ProductsPage() {
     if (!quiet) setLoading(true);
     setError(null);
     try {
-      setProducts(await listProducts(tab));
+      setProducts(await listProducts(tab === "all" ? undefined : tab));
     } catch (err) {
       setError(err.message);
     } finally {
@@ -62,7 +64,7 @@ export default function ProductsPage() {
   /** After a product is saved: close the panel and show the tab it landed in. */
   function handleCreated(product) {
     setPanel(null);
-    if (product.status === tab) load();
+    if (tab === "all" || product.status === tab) load();
     else setTab(product.status);
   }
 
@@ -106,7 +108,8 @@ export default function ProductsPage() {
       ) : (
         <ul className="product-list">
           {products.map((p) => (
-            <ProductCard key={p.id} product={p} onReplace={handleReplace} onChanged={() => load({ quiet: true })} />
+            <ProductCard key={p.id} product={p} onReplace={handleReplace}
+              onChanged={() => load({ quiet: true })} showStatus={tab === "all"} />
           ))}
         </ul>
       )}

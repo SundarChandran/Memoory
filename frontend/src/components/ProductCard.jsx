@@ -61,6 +61,32 @@ function activeGuaranteeEnd(product, today = new Date()) {
   return ends.at(-1) ?? null;
 }
 
+/**
+ * The one date a card shows:
+ * - a running guarantee  -> "Guarantee until <its end>"
+ * - replaced             -> "Replaced on <date>"
+ * - otherwise            -> "Expires on" / "Expired on" <the date the LAST cover ends>
+ *   (the same date that moves the product to Archive).
+ *
+ * @param {{covers?: object[], status: string, replaced_at?: string|null}} product
+ * @param {Date} [today]
+ * @returns {{label: string, date: string|null, tone: "ok"|"expired"|"plain"}}
+ */
+export function keyDate(product, today = new Date()) {
+  if (product.status === "replaced") {
+    return { label: "Replaced on", date: product.replaced_at?.slice(0, 10) ?? null, tone: "plain" };
+  }
+  const guarantee = activeGuaranteeEnd(product, today);
+  if (guarantee) return { label: "Guarantee until", date: guarantee, tone: "ok" };
+  const last = (product.covers ?? []).map((c) => c.end_date).filter(Boolean).sort().at(-1);
+  if (!last) return { label: "Expires on", date: null, tone: "plain" };
+  const ended = daysUntil(last, today) < 0;
+  return { label: ended ? "Expired on" : "Expires on", date: last, tone: ended ? "expired" : "plain" };
+}
+
+// Shown on cards in the "All" tab, so Archive / Replaced items stand out.
+const STATUS_LABELS = { warranty_expired: "Archive", replaced: "Replaced" };
+
 /** Green check-circle icon, drawn inline so it needs no image file. */
 function CheckIcon() {
   return (
@@ -83,9 +109,11 @@ function CheckIcon() {
  *   product: object,
  *   onReplace: (id: string) => void,
  *   onChanged: () => void,
+ *   showStatus?: boolean,
  * }} props onChanged reloads the list after documents or fields change.
+ *   showStatus adds an "Archive" / "Replaced" label (used by the All tab).
  */
-export default function ProductCard({ product, onReplace, onChanged }) {
+export default function ProductCard({ product, onReplace, onChanged, showStatus = false }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [suggestions, setSuggestions] = useState(null);
@@ -134,6 +162,7 @@ export default function ProductCard({ product, onReplace, onChanged }) {
   // Same 30-day window the notifications will use later. Replaced products don't need it.
   const ending = product.status === "replaced" ? null : nextEnding(product.covers ?? []);
   const guaranteeEnd = activeGuaranteeEnd(product);
+  const shown = keyDate(product);
   const subtitle = [product.brand, product.model].filter(Boolean).join(" ");
 
   return (
@@ -156,10 +185,15 @@ export default function ProductCard({ product, onReplace, onChanged }) {
           </span>
         )}
         {product.lifespan_exceeded && <span className="badge">Past expected lifespan</span>}
+        {showStatus && STATUS_LABELS[product.status] && (
+          <span className="badge">{STATUS_LABELS[product.status]}</span>
+        )}
       </div>
       {subtitle && <p className="muted">{subtitle}</p>}
       <dl className="facts">
         <dt>Bought</dt><dd>{formatDate(product.purchase_date)}</dd>
+        <dt>{shown.label}</dt>
+        <dd className={`key-date ${shown.tone}`}>{formatDate(shown.date)}</dd>
       </dl>
       <CoverList product={product} formatDate={formatDate} onChanged={onChanged} />
       {product.missing_fields.length > 0 && (

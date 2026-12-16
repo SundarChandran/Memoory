@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { splitCitations } from "../components/AskBox.jsx";
 import { coverLabel, nextEnding } from "../components/CoverList.jsx";
 import { cleanFields, hiddenFields } from "../components/ProductForm.jsx";
-import { daysUntil, formatDate, guaranteeActive } from "../components/ProductCard.jsx";
+import { daysUntil, formatDate, guaranteeActive, keyDate } from "../components/ProductCard.jsx";
 
 describe("daysUntil", () => {
   const today = new Date(2026, 11, 15); // 15 Dec 2026, local time
@@ -81,5 +81,28 @@ describe("nextEnding", () => {
     expect(coverLabel({ kind: "part", name: "Compressor" })).toBe("Compressor (part cover)");
     expect(coverLabel({ kind: "insurance", name: null })).toBe("Insurance");
     expect(coverLabel({ kind: "insurance", name: "Car insurance" })).toBe("Car insurance");
+  });
+});
+
+describe("keyDate", () => {
+  const today = new Date(2026, 11, 16);
+  const cover = (kind, end) => ({ kind, name: null, end_date: end });
+
+  it("shows only the guarantee while it runs", () => {
+    const p = { status: "active", covers: [cover("warranty", "2027-06-01"), cover("guarantee", "2027-02-14")] };
+    expect(keyDate(p, today)).toEqual({ label: "Guarantee until", date: "2027-02-14", tone: "ok" });
+  });
+
+  it("otherwise shows when the last cover ends", () => {
+    const p = { status: "active", covers: [cover("warranty", "2026-03-16"), cover("part", "2035-03-16")] };
+    expect(keyDate(p, today)).toEqual({ label: "Expires on", date: "2035-03-16", tone: "plain" });
+    const old = { status: "warranty_expired", covers: [cover("guarantee", "2026-11-01"), cover("warranty", "2026-08-16")] };
+    expect(keyDate(old, today)).toEqual({ label: "Expired on", date: "2026-11-01", tone: "expired" });
+  });
+
+  it("handles no covers and replaced products", () => {
+    expect(keyDate({ status: "active", covers: [] }, today).date).toBeNull();
+    expect(keyDate({ status: "replaced", covers: [], replaced_at: "2026-10-05T10:00:00Z" }, today))
+      .toEqual({ label: "Replaced on", date: "2026-10-05", tone: "plain" });
   });
 });

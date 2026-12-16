@@ -123,3 +123,9 @@ button.link { border: none; background: none; padding: 0.25rem 0; color: var(--a
 .cover-form label { display: flex; flex-direction: column; gap: 0.15rem; font-size: 0.8rem; }
 .cover-form input, .cover-form select { width: 100%; min-width: 0; font: inherit; padding: 0.3rem; border: 1px solid var(--line); border-radius: 6px; }
 .cover-form .actions, .cover-form .error { grid-column: 1 / -1; }
+
+/* The one key date on a card */
+.key-date { font-weight: 600; }
+.key-date.ok { color: #1e8e3e; }
+.key-date.expired { color: var(--error); }
+.covers summary { cursor: pointer; color: var(--accent); font-size: 0.85rem; padding: 0.25rem 0; }
