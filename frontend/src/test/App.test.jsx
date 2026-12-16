@@ -114,40 +114,48 @@ describe("App", () => {
     expect(JSON.parse(createOptions.body)).toEqual({ name: "Fridge", warranty_years: "2" });
   });
 
-  it("uploads a bill, shows the questions, and saves the reviewed product", async () => {
+  it("uploads a bill and a guarantee slip, shows the questions, and saves the product", async () => {
     const fetchMock = mockBackend({
       "GET /auth/me": [200, USER],
       "GET /products?status=active": [200, []],
       "POST /documents": [201, {
-        id: "d1", filename: "lg_bill.pdf", extraction_status: "review", error: null,
-        fields: { name: "LG Washing Machine", cost: "45999.00", purchase_date: "2026-11-02" },
-        questions: [{ field: "warranty_years", question: "How many years of warranty came with the washer?" }],
+        status: "review", error: null,
+        fields: { name: "LG Washing Machine", cost: "45999.00", purchase_date: "2026-11-02",
+          invoice_number: "INV-1042", serial_number: "SN-77" },
+        questions: [{ field: "store", question: "Which shop sold you the washer?" }],
+        documents: [
+          { id: "d1", filename: "bill.pdf", doc_type: "bill", extraction_status: "review" },
+          { id: "d2", filename: "slip.png", doc_type: "guarantee_card", extraction_status: "review" },
+        ],
       }],
-      "POST /documents/d1/confirm": [201, { ...PRODUCT, name: "LG Washing Machine" }],
+      "POST /documents/confirm": [201, { ...PRODUCT, name: "LG Washing Machine" }],
     });
     render(<App />);
     await userEvent.click(await screen.findByText("Upload bill"));
-    const file = new File(["%PDF-1.4"], "lg_bill.pdf", { type: "application/pdf" });
-    await userEvent.upload(screen.getByLabelText(/Choose a bill/), file);
+    await userEvent.upload(screen.getByLabelText(/Choose the bill/), [
+      new File(["%PDF-1.4"], "bill.pdf", { type: "application/pdf" }),
+      new File(["png"], "slip.png", { type: "image/png" }),
+    ]);
 
-    // Pre-filled from the bill; the missing field shows the LLM's question.
-    expect(await screen.findByLabelText("Product name")).toHaveValue("LG Washing Machine");
-    const warranty = screen.getByLabelText("Warranty (years)");
-    expect(warranty).toHaveAccessibleDescription("How many years of warranty came with the washer?");
-
-    // The file went up as multipart form data.
+    // Both files went up in one request, under the "files" field.
     const [, uploadOptions] = fetchMock.mock.calls.find(([url]) => url.endsWith("/documents"));
-    expect(uploadOptions.body.get("file").name).toBe("lg_bill.pdf");
+    expect(uploadOptions.body.getAll("files").map((f) => f.name)).toEqual(["bill.pdf", "slip.png"]);
 
-    await userEvent.type(warranty, "2");
+    expect(await screen.findByText(/slip.png · Guarantee slip/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Product name")).toHaveValue("LG Washing Machine");
+    const store = screen.getByLabelText("Store");
+    expect(store).toHaveAccessibleDescription("Which shop sold you the washer?");
+
+    await userEvent.type(store, "Vasanth & Co");
     await userEvent.click(screen.getByText("Save"));
-    const [, confirmOptions] = await vi.waitFor(() => {
-      const call = fetchMock.mock.calls.find(([url]) => url.endsWith("/documents/d1/confirm"));
-      if (!call) throw new Error("not called yet");
-      return call;
-    });
-    expect(JSON.parse(confirmOptions.body)).toEqual({
-      name: "LG Washing Machine", cost: "45999.00", purchase_date: "2026-11-02", warranty_years: "2",
+    const body = await waitForBody(fetchMock, "/documents/confirm");
+    expect(body).toEqual({
+      document_ids: ["d1", "d2"],
+      product: {
+        name: "LG Washing Machine", cost: "45999.00", purchase_date: "2026-11-02", store: "Vasanth & Co",
+        invoice_number: "INV-1042",  // shown in the form
+        serial_number: "SN-77",      // no input in the form, kept as extracted
+      },
     });
   });
 
@@ -156,15 +164,96 @@ describe("App", () => {
       "GET /auth/me": [200, USER],
       "GET /products?status=active": [200, []],
       "POST /documents": [201, {
-        id: "d2", filename: "blurry.jpg", extraction_status: "failed",
-        error: "No text found on this bill. Try a clearer, well-lit photo.", fields: {}, questions: [],
+        status: "failed", error: "No text found. Try a clearer, well-lit photo.", fields: {}, questions: [],
+        documents: [{ id: "d3", filename: "blurry.jpg", doc_type: "bill", extraction_status: "failed",
+          error: "No text found. Try a clearer, well-lit photo." }],
       }],
     });
     render(<App />);
     await userEvent.click(await screen.findByText("Upload bill"));
-    await userEvent.upload(screen.getByLabelText(/Choose a bill/),
+    await userEvent.upload(screen.getByLabelText(/Choose the bill/),
       new File(["x"], "blurry.jpg", { type: "image/jpeg" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("No text found on this bill.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("No text found.");
     expect(screen.getByLabelText("Product name")).toHaveValue("");
   });
+
+  it("asks before saving a possible duplicate, then saves when the user agrees", async () => {
+    const fetchMock = mockBackend({
+      "GET /auth/me": [200, USER],
+      "GET /products?status=active": [200, []],
+      "POST /products": [409, { detail: {
+        code: "possible_duplicate", product_id: "p1",
+        message: '"Mixer" bought on 1 Oct 2026 is already saved. If this is a different item, choose Save anyway.',
+      } }],
+      "POST /products?allow_duplicate=true": [201, { ...PRODUCT, name: "Mixer" }],
+    });
+    render(<App />);
+    await userEvent.click(await screen.findByText("Add manually"));
+    await userEvent.type(screen.getByLabelText("Product name"), "Mixer");
+    await userEvent.click(screen.getByText("Save"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("is already saved");
+    await userEvent.click(screen.getByText("Save anyway"));
+    await waitForBody(fetchMock, "/products?allow_duplicate=true");
+  });
+
+  it("shows an exact duplicate as an error with no way to save it", async () => {
+    mockBackend({
+      "GET /auth/me": [200, USER],
+      "GET /products?status=active": [200, []],
+      "POST /products": [409, { detail: {
+        code: "duplicate", product_id: "p1",
+        message: 'Duplicate entry: "Mixer" from invoice INV-9 is already saved.',
+      } }],
+    });
+    render(<App />);
+    await userEvent.click(await screen.findByText("Add manually"));
+    await userEvent.type(screen.getByLabelText("Product name"), "Mixer");
+    await userEvent.click(screen.getByText("Save"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Duplicate entry");
+    expect(screen.queryByText("Save anyway")).not.toBeInTheDocument();
+  });
+
+  it("adds a guarantee slip to a saved product and applies the suggestion", async () => {
+    const fetchMock = mockBackend({
+      "GET /auth/me": [200, USER],
+      "GET /products?status=active": [200, [{
+        ...PRODUCT, documents: [{ id: "d1", filename: "bill.pdf", doc_type: "bill" }],
+      }]],
+      "POST /products/p1/documents": [201, {
+        documents: [{ id: "d9", filename: "slip.png", doc_type: "guarantee_card" }],
+        suggestions: { guarantee_years: "1" }, error: null,
+      }],
+      "PATCH /products/p1": [200, { ...PRODUCT, guarantee_years: "1" }],
+    });
+    render(<App />);
+    const billLink = await screen.findByRole("link", { name: "bill.pdf" });
+    expect(billLink).toHaveAttribute("href", "http://localhost:8000/documents/d1/file");
+
+    await userEvent.upload(screen.getByLabelText("Add document"),
+      new File(["png"], "slip.png", { type: "image/png" }));
+    expect(await screen.findByText("Guarantee (years): 1")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByText("Apply"));
+    expect(await waitForBody(fetchMock, "/products/p1", "PATCH")).toEqual({ guarantee_years: "1" });
+  });
 });
+
+/**
+ * Waits until fetch was called for a path, and returns that call's JSON body.
+ *
+ * @param {import("vitest").Mock} fetchMock
+ * @param {string} pathAndQuery e.g. "/documents/confirm"
+ * @param {string} [method]
+ */
+async function waitForBody(fetchMock, pathAndQuery, method = "POST") {
+  const [, options] = await vi.waitFor(() => {
+    const call = fetchMock.mock.calls.find(([url, o]) => {
+      const { pathname, search } = new URL(url);
+      return `${pathname}${search}` === pathAndQuery && o?.method === method;
+    });
+    if (!call) throw new Error(`${method} ${pathAndQuery} not called yet`);
+    return call;
+  });
+  return JSON.parse(options.body);
+}

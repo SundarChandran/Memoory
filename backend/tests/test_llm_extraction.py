@@ -8,7 +8,8 @@ import pytest
 
 from app import llm
 from app.extraction import DEFAULT_QUESTIONS, build_questions
-from app.llm import LLMError, clean_fields, extract_bill
+from app.llm import LLMError, build_prompt, clean_fields, extract_bill, parse_doc_types
+from app.models import DocType
 
 
 def fake_response(tool_input: dict | None):
@@ -50,33 +51,36 @@ def test_extract_bill_forces_the_tool_and_returns_fields(fake_client):
         "name": "Samsung TV", "cost": 52990, "purchase_date": None, "store": "Croma",
         "warranty_years": None,
         "questions": {"purchase_date": "When did you buy the Samsung TV?", "x": 5},
+        "documents": [{"index": 0, "doc_type": "bill"}, {"index": 1, "doc_type": "guarantee_card"}],
     })
-    result = extract_bill("bill text")
+    result = extract_bill([("bill.pdf", "bill text"), ("slip.png", "slip text")])
 
     assert result.fields == {"name": "Samsung TV", "cost": "52990", "store": "Croma"}
     assert result.questions == {"purchase_date": "When did you buy the Samsung TV?"}
     kwargs = fake_client.messages.create.call_args.kwargs
     assert kwargs["tool_choice"] == {"type": "tool", "name": "save_bill_details"}
-    assert "<bill_text>\nbill text\n</bill_text>" in kwargs["messages"][0]["content"]
+    assert result.doc_types == {0: DocType.bill, 1: DocType.guarantee_card}
+    content = kwargs["messages"][0]["content"]
+    assert '<document index="1" filename="slip.png">\nslip text\n</document>' in content
 
 
 def test_extract_bill_without_tool_answer_is_an_error(fake_client):
     fake_client.messages.create.return_value = fake_response(None)
     with pytest.raises(LLMError, match="didn't return"):
-        extract_bill("bill text")
+        extract_bill([("bill.pdf", "bill text")])
 
 
 def test_api_errors_become_a_friendly_llm_error(fake_client):
     request = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
     fake_client.messages.create.side_effect = anthropic.APIConnectionError(request=request)
     with pytest.raises(LLMError, match="unavailable"):
-        extract_bill("bill text")
+        extract_bill([("bill.pdf", "bill text")])
 
 
 def test_missing_api_key_is_reported(monkeypatch):
     monkeypatch.setattr(llm.settings, "anthropic_api_key", "")
     with pytest.raises(LLMError, match="ANTHROPIC_API_KEY"):
-        extract_bill("bill text")
+        extract_bill([("bill.pdf", "bill text")])
 
 
 # ---------- build_questions ----------
@@ -108,3 +112,16 @@ def test_cover_question_mentions_warranty_or_guarantee_by_default():
     question = build_questions({"name": "TV"}, {})[-1]
     assert question["field"] == "warranty_years"
     assert "warranty or a guarantee" in question["question"]
+
+
+def test_doc_types_ignore_bad_entries():
+    raw = [{"index": 0, "doc_type": "bill"}, {"index": 5, "doc_type": "bill"},
+           {"index": 1, "doc_type": "receipt"}, "junk"]
+    assert parse_doc_types(raw, 2) == {0: DocType.bill}
+    assert parse_doc_types(None, 2) == {}
+
+
+def test_prompt_shares_the_character_budget(monkeypatch):
+    monkeypatch.setattr(llm, "MAX_BILL_CHARS", 20)
+    prompt = build_prompt([("a.pdf", "A" * 100), ("b.png", "B" * 100)])
+    assert prompt.count("A") == 10 and prompt.count("B") == 10

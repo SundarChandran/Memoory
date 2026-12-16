@@ -1,3 +1,16 @@
+import { useState } from "react";
+
+import { attachDocuments, documentFileUrl, updateProduct } from "../api.js";
+import { ACCEPT, DOC_TYPE_LABELS, MAX_FILES } from "./UploadBill.jsx";
+
+// Labels for fields a later document can fill in (shown as suggestions).
+const SUGGESTION_LABELS = {
+  brand: "Brand", model: "Model", serial_number: "Serial number",
+  purchase_date: "Purchase date", store: "Store", invoice_number: "Invoice number",
+  cost: "Cost (INR)", warranty_years: "Warranty (years)", guarantee_years: "Guarantee (years)",
+  service_center_contact: "Service centre",
+};
+
 // Labels for the field names the backend returns in `missing_fields`.
 const FIELD_LABELS = {
   purchase_date: "purchase date",
@@ -35,11 +48,64 @@ export function formatDate(isoDate) {
 }
 
 /**
- * One product in the list: name, cover dates, warnings and the Replace action.
+ * One product in the list: name, cover dates, warnings, its documents, and actions.
  *
- * @param {{product: object, onReplace: (id: string) => void}} props
+ * "Add document" uploads a file found later (e.g. a guarantee slip). Values on it
+ * that the product doesn't have yet are shown as suggestions; nothing changes
+ * until the user presses Apply.
+ *
+ * @param {{
+ *   product: object,
+ *   onReplace: (id: string) => void,
+ *   onChanged: () => void,
+ * }} props onChanged reloads the list after documents or fields change.
  */
-export default function ProductCard({ product, onReplace }) {
+export default function ProductCard({ product, onReplace, onChanged }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [suggestions, setSuggestions] = useState(null);
+
+  /**
+   * Uploads the picked files to this product and keeps any suggestions.
+   *
+   * @param {Event & {target: HTMLInputElement}} event
+   */
+  async function handleAttach(event) {
+    const files = [...(event.target.files ?? [])];
+    event.target.value = "";  // allow picking the same file again later
+    if (files.length === 0) return;
+    if (files.length > MAX_FILES) {
+      setError(`Pick up to ${MAX_FILES} files.`);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await attachDocuments(product.id, files);
+      if (result.error) setError(`Saved, but not read: ${result.error}`);
+      if (Object.keys(result.suggestions).length > 0) setSuggestions(result.suggestions);
+      onChanged();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Copies the suggested values onto the product. */
+  async function applySuggestions() {
+    setBusy(true);
+    try {
+      await updateProduct(product.id, suggestions);
+      setSuggestions(null);
+      onChanged();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const { warranty_end_date: warrantyEnd } = product;
   // Same 30-day window the notifications will use later.
   const days = warrantyEnd ? daysUntil(warrantyEnd) : null;
@@ -64,9 +130,38 @@ export default function ProductCard({ product, onReplace }) {
           Missing: {product.missing_fields.map((f) => FIELD_LABELS[f] ?? f).join(", ")}
         </p>
       )}
-      {product.status !== "replaced" && (
-        <button type="button" onClick={() => onReplace(product.id)}>Mark replaced</button>
+      {product.documents?.length > 0 && (
+        <ul className="doc-list" aria-label="Documents">
+          {product.documents.map((d) => (
+            <li key={d.id}>
+              <a href={documentFileUrl(d.id)} target="_blank" rel="noreferrer">{d.filename}</a>
+              {" · "}{DOC_TYPE_LABELS[d.doc_type] ?? d.doc_type}
+            </li>
+          ))}
+        </ul>
       )}
+      {suggestions && (
+        <div className="suggestions" role="status">
+          <p>Found on the new document:</p>
+          <ul>
+            {Object.entries(suggestions).map(([field, value]) => (
+              <li key={field}>{SUGGESTION_LABELS[field] ?? field}: {value}</li>
+            ))}
+          </ul>
+          <button type="button" className="primary" onClick={applySuggestions} disabled={busy}>Apply</button>
+          <button type="button" onClick={() => setSuggestions(null)}>Ignore</button>
+        </div>
+      )}
+      {error && <p role="alert" className="error">{error}</p>}
+      <div className="actions">
+        <label className={busy ? "button disabled" : "button"}>
+          {busy ? "Reading…" : "Add document"}
+          <input type="file" accept={ACCEPT} multiple hidden onChange={handleAttach} disabled={busy} />
+        </label>
+        {product.status !== "replaced" && (
+          <button type="button" onClick={() => onReplace(product.id)}>Mark replaced</button>
+        )}
+      </div>
     </li>
   );
 }

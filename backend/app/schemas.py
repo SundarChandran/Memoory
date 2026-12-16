@@ -57,6 +57,16 @@ class ProductUpdate(ProductFields):
     name: str | None = Field(None, min_length=1, max_length=255)
 
 
+class DocumentSummary(BaseModel):
+    """Short form of a document, shown on a product card."""
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    filename: str
+    doc_type: DocType
+    mime_type: str
+
+
 class ProductOut(ProductFields):
     """A product as returned by the API, including computed fields."""
     model_config = ConfigDict(from_attributes=True)
@@ -71,6 +81,7 @@ class ProductOut(ProductFields):
     replaced_at: datetime | None
     lifespan_exceeded: bool
     missing_fields: list[str]
+    documents: list[DocumentSummary] = []   # bill, guarantee slip, ...
     created_at: datetime
     updated_at: datetime
 
@@ -82,7 +93,7 @@ class Question(BaseModel):
 
 
 class DocumentOut(BaseModel):
-    """An uploaded bill and what was extracted from it.
+    """One uploaded file and what was extracted from it.
 
     `fields` and `questions` are filled when `extraction_status` is "review".
     `error` explains a "failed" status.
@@ -98,3 +109,34 @@ class DocumentOut(BaseModel):
     fields: dict
     questions: list[Question]
     created_at: datetime
+
+
+class UploadOut(BaseModel):
+    """Result of POST /documents: one or more files read together as one product.
+
+    `status` is "review" (fields and questions are ready) or "failed"
+    (`error` says why; the user can still fill in the form by hand).
+    """
+    status: ExtractionStatus
+    error: str | None
+    fields: dict
+    questions: list[Question]
+    documents: list[DocumentOut]
+
+
+class ConfirmUpload(BaseModel):
+    """Body of POST /documents/confirm: the reviewed product and its files."""
+    document_ids: list[uuid.UUID] = Field(min_length=1, max_length=5)
+    product: ProductCreate
+
+
+class AttachOut(BaseModel):
+    """Result of adding documents to an existing product.
+
+    `suggestions` holds values found on the new files for fields the product
+    doesn't have yet (e.g. guarantee_years from a guarantee slip). Nothing is
+    changed until the user applies them (PATCH /products/{id}).
+    """
+    documents: list[DocumentOut]
+    suggestions: dict
+    error: str | None

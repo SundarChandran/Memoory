@@ -4,10 +4,11 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.auth import current_user
 from app.db import get_db
+from app.duplicates import reject_duplicates
 from app.models import Product, ProductStatus, User
 from app.products import apply_fields, refresh_derived
 from app.schemas import ProductCreate, ProductOut, ProductUpdate
@@ -31,8 +32,9 @@ def _get_owned(db: Session, user: User, product_id: uuid.UUID) -> Product:
 
 
 @router.post("", response_model=ProductOut, status_code=status.HTTP_201_CREATED)
-def create_product(body: ProductCreate, db: Session = Depends(get_db),
-                   user: User = Depends(current_user)):
+def create_product(body: ProductCreate,
+                   allow_duplicate: bool = Query(False, description="User chose 'Save anyway'"),
+                   db: Session = Depends(get_db), user: User = Depends(current_user)):
     """Create a product for the logged-in user.
 
     End dates, status, `lifespan_exceeded` and `missing_fields` are
@@ -40,9 +42,14 @@ def create_product(body: ProductCreate, db: Session = Depends(get_db),
 
     Returns:
         The new product, with HTTP 201.
+
+    Raises:
+        HTTPException 409: Duplicate or possible duplicate (see app/duplicates.py).
     """
+    fields = body.model_dump(exclude_none=True)
+    reject_duplicates(db, user.id, fields, allow_similar=allow_duplicate)
     product = Product(user_id=user.id)
-    apply_fields(product, body.model_dump(exclude_none=True))
+    apply_fields(product, fields)
     refresh_derived(product)
     db.add(product)
     db.commit()
@@ -63,7 +70,9 @@ def list_products(
             `active` = Active page, `warranty_expired` = Archive page,
             `replaced` = Replaced page. Omit it to get everything.
     """
-    query = select(Product).where(Product.user_id == user.id)
+    # selectinload: fetch all products' documents in one extra query, not one per product.
+    query = select(Product).where(Product.user_id == user.id).options(
+        selectinload(Product.documents))
     if product_status is not None:
         query = query.where(Product.status == product_status)
     return db.scalars(query.order_by(Product.created_at.desc())).all()

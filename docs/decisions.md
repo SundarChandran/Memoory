@@ -49,7 +49,7 @@ Why not the full OAuth redirect flow: we only need identity, not access to Googl
 - Dev image runs the Vite dev server; the production image (static build on nginx) comes with deployment.
 
 ### Note: bill upload and extraction (2026-12-16)
-- `POST /documents` checks the file (PDF/JPG/PNG by its first bytes, max 10 MB), stores it in S3 under `<user id>/<document id>/<name>`, then runs OCR and the LLM. It runs inside the request for now (about 3–5 s); the YAML worker takes it over later.
+- `POST /documents` takes 1–5 files for **one product** (bill + warranty card / guarantee slip). Each file is checked (PDF/JPG/PNG by its first bytes, max 10 MB; one bad file rejects the whole upload), stored in S3 under `<user id>/<document id>/<name>`, OCR'd on its own, then all texts go to **one** LLM call, which also labels each file (bill, guarantee_card, ...). An unreadable file doesn't block the others. It runs inside the request for now (about 3–5 s); the YAML worker takes it over later.
 - OCR (`app/ocr.py`): a PDF's text layer is read directly; scanned PDFs (first 3 pages) and photos go through Tesseract.
 - LLM Gateway (`app/llm.py`): Claude Haiku with a forced tool call (`save_bill_details`), so the answer is always JSON. The bill text is wrapped in `<bill_text>` and the prompt says it is data, not instructions (prompt-injection guard).
 - Every LLM value is validated with the same Pydantic rules as user input. A bad value is dropped, not saved, and becomes a question.
@@ -58,6 +58,15 @@ Why not the full OAuth redirect flow: we only need identity, not access to Googl
 - Questions appear on the review form for now. The chat-style fill-in (section 5, step 4) comes with the Extractor agent and MCP tools.
 - Nothing becomes a product until the user presses Save (`POST /documents/{id}/confirm`). A failed read still lets the user fill the form by hand.
 - The bill text is never logged.
+- Documents found later: `POST /products/{id}/documents` links the files at once; values the product doesn't have yet come back as suggestions, applied only when the user presses Apply. Existing values are never overwritten.
+- Originals are served through the API (`GET /documents/{id}/file`), not public S3 links, so the ownership check always applies.
+
+### Note: duplicate check (2026-12-16)
+- Runs on every save (upload confirm and manual add). Only products with the **same purchase date** are compared; without a date nothing is flagged.
+- Same item = brands don't conflict, and model numbers match (if both known) or names are very similar (normalized, ≥ 0.8 similarity or one contains the other).
+- Same item + same invoice number → **duplicate entry, blocked** (409 `duplicate`, no override).
+- Same item, invoice different or unknown → **possible duplicate** (409 `possible_duplicate`); saved only after the user chooses "Save anyway" (`?allow_duplicate=true`).
+- A matching invoice number alone isn't a duplicate: one invoice can list several products.
 
 ### Note: why SeaweedFS instead of MinIO (2026-12-13)
 MinIO removed its free images from Docker Hub and quay.io in 2026, so `minio/minio` can no longer be pulled.

@@ -47,14 +47,16 @@ The backend applies database migrations automatically on start.
 | POST | `/auth/google` | Log in with a Google ID token, sets the session cookie |
 | POST | `/auth/logout` | Clear the session cookie |
 | GET | `/auth/me` | Current user |
-| POST | `/products` | Create a product (end dates, status and flags are computed) |
+| POST | `/products` | Create a product (end dates, status and flags are computed; duplicate check) |
 | GET | `/products?status=active\|warranty_expired\|replaced` | Active / Archive / Replaced pages |
 | GET | `/products/{id}` | One product |
 | PATCH | `/products/{id}` | Update only the fields sent |
 | POST | `/products/{id}/replace` | Mark as replaced |
-| POST | `/documents` | Upload a bill (PDF/JPG/PNG, max 10 MB): store, OCR, LLM extraction, questions for missing details |
-| GET | `/documents/{id}` | Upload status and extracted details |
-| POST | `/documents/{id}/confirm` | Save the reviewed details as a product |
+| POST | `/documents` | Upload 1–5 files for one product (bill + guarantee slip, PDF/JPG/PNG, max 10 MB each): store, OCR, LLM extraction, questions for missing details |
+| POST | `/documents/confirm` | Save the reviewed details as a product (duplicate check; `?allow_duplicate=true` after "Save anyway") |
+| GET | `/documents/{id}` | One file's status and extracted details |
+| GET | `/documents/{id}/file` | Open the original file |
+| POST | `/products/{id}/documents` | Add documents found later; returns suggestions for missing fields |
 
 **Live reload:** `docker-compose.override.yml` mounts `backend/` and `frontend/` into their containers, so saving a file updates the API or the page by itself. No rebuild needed.
 Rebuild only when you change `requirements.txt`, `package.json` or a `Dockerfile`:

@@ -21,9 +21,14 @@ export default function ProductsPage() {
   // Which add panel is open: "upload" (bill), "manual" (empty form) or null.
   const [panel, setPanel] = useState(null);
 
-  /** Loads the products for the selected tab from the backend. */
-  const load = useCallback(async () => {
-    setLoading(true);
+  /**
+   * Loads the products for the selected tab from the backend.
+   *
+   * @param {{quiet?: boolean}} [options] quiet: keep the current list on screen while
+   *   reloading (no "Loading…"), so cards keep their state, e.g. open suggestions.
+   */
+  const load = useCallback(async ({ quiet = false } = {}) => {
+    if (!quiet) setLoading(true);
     setError(null);
     try {
       setProducts(await listProducts(tab));
@@ -99,7 +104,7 @@ export default function ProductsPage() {
       ) : (
         <ul className="product-list">
           {products.map((p) => (
-            <ProductCard key={p.id} product={p} onReplace={handleReplace} />
+            <ProductCard key={p.id} product={p} onReplace={handleReplace} onChanged={() => load({ quiet: true })} />
           ))}
         </ul>
       )}

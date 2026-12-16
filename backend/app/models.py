@@ -30,11 +30,11 @@ EMBEDDING_DIM = 384
 
 
 def _enum(e: type[enum.Enum], name: str) -> Enum:
-    # Stored as VARCHAR + CHECK constraint: easier to change than native PG enums.
-    """Build a SQLAlchemy Enum column type stored as VARCHAR + CHECK.
+    """Build a SQLAlchemy Enum column type stored as VARCHAR.
 
     We avoid native Postgres enums because adding a value later needs a
-    special migration; a CHECK constraint is easy to change.
+    special migration. The allowed values are checked in Python (SQLAlchemy
+    and Pydantic), so adding a value needs no migration at all.
     """
     return Enum(e, name=name, native_enum=False, length=32,
                 values_callable=lambda x: [m.value for m in x])
@@ -57,6 +57,7 @@ class DocType(str, enum.Enum):
     """What kind of document was uploaded."""
     bill = "bill"
     warranty_card = "warranty_card"
+    guarantee_card = "guarantee_card"
     extended_warranty = "extended_warranty"
     service_report = "service_report"
     other = "other"
