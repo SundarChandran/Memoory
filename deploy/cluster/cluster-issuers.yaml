@@ -1,0 +1,39 @@
+# cert-manager issuers for Let's Encrypt (cluster-wide, applied once by setup-vm.sh).
+# __EMAIL__ is replaced by the script: Let's Encrypt emails you if a certificate
+# is about to expire without renewing (cert-manager renews on its own ~30 days before).
+#
+# Both use the http-01 challenge: Let's Encrypt fetches a token from
+# http://<domain>/.well-known/acme-challenge/..., which proves we control the domain.
+#
+# "staging" gives untrusted test certificates with high rate limits: switch the
+# Ingress annotation to it while debugging, so failed tries don't hit the
+# production limits.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-prod
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    email: __EMAIL__
+    privateKeySecretRef:
+      name: letsencrypt-prod-account
+    solvers:
+      - http01:
+          ingress:
+            ingressClassName: traefik
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-staging
+spec:
+  acme:
+    server: https://acme-staging-v02.api.letsencrypt.org/directory
+    email: __EMAIL__
+    privateKeySecretRef:
+      name: letsencrypt-staging-account
+    solvers:
+      - http01:
+          ingress:
+            ingressClassName: traefik

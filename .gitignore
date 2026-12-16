@@ -239,3 +239,6 @@ kubeconfig*
 .vscode/
 .idea/
 .DS_Store
+
+# --- Deploy: per-install settings on the VM ---
+deploy/k8s/site.env

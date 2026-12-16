@@ -1,0 +1,39 @@
+# The way in from the internet. k3s ships Traefik as the ingress controller on
+# ports 80/443. cert-manager sees the annotation below, gets a free Let's
+# Encrypt certificate for the host and stores it in the "memoory-tls" Secret.
+# The host comes from DOMAIN in site.env (see "replacements" in kustomization.yaml).
+
+# http -> https redirect (Traefik "Middleware" resource).
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: redirect-https
+spec:
+  redirectScheme:
+    scheme: https
+    permanent: true
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: memoory
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    # <namespace>-<middleware name>@kubernetescrd
+    traefik.ingress.kubernetes.io/router.middlewares: memoory-redirect-https@kubernetescrd
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [DOMAIN_FROM_SITE_ENV]
+      secretName: memoory-tls
+  rules:
+    - host: DOMAIN_FROM_SITE_ENV
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  name: http

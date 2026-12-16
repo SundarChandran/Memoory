@@ -12,7 +12,7 @@ frontend/          React + Vite UI
 backend/           FastAPI: API, extraction, RAG, agents
 worker/            YAML workflow engine + notifications
 mcp-server/        MCP tools
-deploy/            Dockerfiles, Helm charts, k3s manifests
+deploy/            k3s: Kubernetes manifests (k8s/), cluster setup, scripts
 .github/workflows/ CI/CD
 docs/              Architecture and decisions
 ```
@@ -116,6 +116,7 @@ npm test
 |---|---|
 | Backend | `ruff` lint, migrations up, models match migrations (`alembic check`), all tests against a real Postgres + pgvector (DB tests must run, never skip), migrations down and up again |
 | Frontend | `npm ci`, tests, production build |
+| Deploy files | `shellcheck` on the scripts, manifests render (`kubectl kustomize`) and pass the Kubernetes schemas (`kubeconform`), third-party images have arm64 builds, pinned SeaweedFS starts |
 | Docker | both production images build and pass a smoke test (backend: imports, Tesseract, embedding model works offline; frontend: nginx serves the app, `config.js`, headers, rejects a bad setting) |
 
 CI never calls the Anthropic API (tests mock the LLM) and never downloads the embedding model in tests.
@@ -124,7 +125,11 @@ CI never calls the Anthropic API (tests mock the LLM) and never downloads the em
 
 **Production frontend image:** nginx (unprivileged, port 8080) serves the built app and forwards `/api/*` to the backend, so the browser talks to one origin (no CORS). Settings come from environment variables at container start (`BACKEND_URL`, `API_URL`, `GOOGLE_CLIENT_ID`), so one image fits every environment. `docker compose` keeps using the `dev` target (Vite with live reload).
 
-**Block merging until CI is green:** GitHub → Settings → Branches → Add branch ruleset (or classic rule) for `main` → *Require status checks to pass* → select the three jobs → Save.
+**Block merging until CI is green:** GitHub → Settings → Branches → Add branch ruleset (or classic rule) for `main` → *Require status checks to pass* → select the four jobs → Save.
+
+## Deploy
+
+One Oracle Cloud Always Free ARM VM running k3s (single-node Kubernetes), HTTPS from Let's Encrypt. Step by step: [deploy/README.md](deploy/README.md).
 
 ## Status
-🚧 Login, products with covers (warranty, guarantee, parts, insurance, AMC), bill upload (OCR + LLM, multiple documents, duplicate check) and Ask (RAG with citations) done. Daily worker + notifications (YAML rules) done. CI (GitHub Actions) done. Next: deployment (k3s on Oracle Cloud).
+🚧 Login, products with covers (warranty, guarantee, parts, insurance, AMC), bill upload (OCR + LLM, multiple documents, duplicate check) and Ask (RAG with citations) done. Daily worker + notifications (YAML rules) done. CI (GitHub Actions) done. Kubernetes manifests for k3s on Oracle Cloud done. Next: deploy workflow + database backups.

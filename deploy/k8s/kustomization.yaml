@@ -1,0 +1,52 @@
+# Builds the whole app from the files below:  kubectl apply -k deploy/k8s
+# (Kustomize is built into kubectl: no templates, no Helm.)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: memoory
+
+# Added to every resource, so `kubectl get all -l app.kubernetes.io/part-of=memoory` finds them.
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: memoory
+    includeSelectors: false
+
+resources:
+  - namespace.yaml
+  - config.yaml
+  - postgres.yaml
+  - storage.yaml
+  - backend.yaml
+  - worker.yaml
+  - frontend.yaml
+  - ingress.yaml
+  - network-policies.yaml
+
+# Per-install settings (domain, Google client id) from site.env, which is not
+# in Git: copy site.env.example to site.env on the VM and fill it in.
+# A change gives the ConfigMap a new name (hash suffix), so pods restart with it.
+configMapGenerator:
+  - name: site
+    envs: [site.env]
+
+# Which image version to run. "latest" = the newest green build of main;
+# the deploy workflow (next PR) will set the exact commit instead.
+images:
+  - name: ghcr.io/sundarchandran/memoory-backend
+    newTag: latest
+  - name: ghcr.io/sundarchandran/memoory-frontend
+    newTag: latest
+
+# Put DOMAIN from site.env into the Ingress (host + certificate).
+replacements:
+  - source:
+      kind: ConfigMap
+      name: site
+      fieldPath: data.DOMAIN
+    targets:
+      - select:
+          kind: Ingress
+          name: memoory
+        fieldPaths:
+          - spec.rules.0.host
+          - spec.tls.0.hosts.0

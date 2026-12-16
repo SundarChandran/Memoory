@@ -1,5 +1,5 @@
 # CI: runs on every pull request and on every push to main.
-# Three jobs in parallel; a PR can be merged only when all three are green
+# Four jobs in parallel; a PR can be merged only when all of them are green
 # (once branch protection is switched on, see README).
 name: CI
 
@@ -162,3 +162,51 @@ jobs:
             echo "bad API_URL was not refused (exit $code)" && exit 1
           fi
           docker rm -f web
+
+  deploy:
+    name: Deploy files (k8s manifests, scripts)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      # shellcheck and kubectl come preinstalled on GitHub's Ubuntu runners.
+      - name: Shell scripts (shellcheck)
+        run: shellcheck deploy/scripts/*.sh frontend/nginx/40-runtime-config.sh
+
+      # The same build `kubectl apply -k` does on the VM, with the example settings.
+      - name: Render manifests (kustomize)
+        run: |
+          cp deploy/k8s/site.env.example deploy/k8s/site.env
+          kubectl kustomize deploy/k8s > /tmp/memoory.yaml
+          # The domain must have reached the Ingress (replacements worked).
+          grep -q 'host: memoory.duckdns.org' /tmp/memoory.yaml
+          if grep -q 'DOMAIN_FROM_SITE_ENV' /tmp/memoory.yaml; then echo 'domain not replaced'; exit 1; fi
+
+      # Every resource checked against the Kubernetes API schema (typos, wrong
+      # fields, wrong types), plus cert-manager and Traefik schemas from the
+      # community CRDs catalog.
+      - name: Validate against the Kubernetes schemas (kubeconform)
+        run: |
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz | tar xz kubeconform
+          ./kubeconform -strict -summary \
+            -schema-location default \
+            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+            /tmp/memoory.yaml deploy/cluster/cluster-issuers.yaml
+
+      # The VM is ARM: each third-party image must have an arm64 build.
+      - name: Third-party images exist for arm64
+        run: |
+          for image in $(grep -oE 'image: [^ ]+' /tmp/memoory.yaml | awk '{print $2}' | grep -v '^ghcr.io/' | sort -u); do
+            echo "checking $image"
+            docker manifest inspect "$image" | grep -q '"architecture": "arm64"' || { echo "no arm64 build: $image"; exit 1; }
+          done
+
+      # The pinned SeaweedFS version still has the one-container "mini" mode
+      # and answers on the S3 port.
+      - name: SeaweedFS "mini" starts
+        run: |
+          image=$(grep -oE 'image: chrislusf/seaweedfs:[^ ]+' /tmp/memoory.yaml | awk '{print $2}' | head -1)
+          docker run -d --name s3 -p 8333:8333 -e AWS_ACCESS_KEY_ID=ci -e AWS_SECRET_ACCESS_KEY=ci-only-secret -e S3_BUCKET=documents "$image" mini -dir=/data
+          for i in $(seq 1 60); do curl -s -o /dev/null http://localhost:8333/ && break; sleep 1; done
+          curl -s -o /dev/null -w 'S3 port answered: HTTP %{http_code}\n' http://localhost:8333/ || { docker logs s3; exit 1; }

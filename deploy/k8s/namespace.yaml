@@ -1,0 +1,5 @@
+# Everything Memoory runs in one namespace, so it can be listed, limited and removed together.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: memoory
