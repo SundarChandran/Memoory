@@ -70,7 +70,9 @@ services:
         condition: service_healthy
 
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      target: dev              # Vite dev server; the production image is the default target
     environment:
       # Vite exposes only VITE_* variables to the browser code.
       VITE_API_URL: http://localhost:8000   # the browser calls the API, so use the laptop's address

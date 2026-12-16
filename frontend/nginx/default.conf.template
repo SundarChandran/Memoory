@@ -1,0 +1,44 @@
+# Production web server. ${BACKEND_URL} is filled in at container start
+# (the nginx image runs envsubst on /etc/nginx/templates/*.template).
+
+# Keep https from the ingress in front of us; plain http if there is none.
+map $http_x_forwarded_proto $forwarded_proto {
+    default $http_x_forwarded_proto;
+    ""      $scheme;
+}
+
+server {
+    listen 8080;
+    server_name _;
+    root /usr/share/nginx/html;
+    server_tokens off;                 # don't advertise the nginx version
+    client_max_body_size 60m;          # upload: 5 files x 10 MB + form overhead
+
+    # API on the same origin (/api/...): the session cookie just works, no CORS.
+    location /api/ {
+        proxy_pass ${BACKEND_URL}/;    # trailing slash: /api/products -> /products
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $forwarded_proto;
+        proxy_read_timeout 120s;       # reading a bill (OCR + LLM) takes a few seconds
+    }
+
+    # Runtime settings written at start: never cache.
+    location = /config.js {
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "no-store" always;
+    }
+
+    # Vite puts a content hash in these file names, so they can be cached for a year.
+    location /assets/ {
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+    }
+
+    # Single-page app: unknown paths get index.html; React decides what to show.
+    location / {
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "no-cache" always;
+        try_files $uri /index.html;
+    }
+}

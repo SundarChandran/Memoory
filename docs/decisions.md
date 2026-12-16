@@ -82,6 +82,14 @@ Why not the full OAuth redirect flow: we only need identity, not access to Googl
 - Fix (migration 0005): no approximate index. Vector search reads only the user's chunks (`user_id` index) and sorts them exactly. Fast at household scale (hundreds of chunks per user).
 - A test fails if an HNSW/IVFFlat index is added back. At much larger scale: pgvector ≥ 0.8 iterative scans or per-user partitioning.
 
+### Note: production images (2026-12-16)
+- **Frontend:** one Dockerfile, three stages: `dev` (Vite, used by Compose), `build`, `prod` (nginx-unprivileged, non-root, port 8080). nginx serves the static files and proxies `/api/` to the backend: same origin, so the session cookie needs no CORS.
+- **Runtime config:** `/config.js` is written at container start from env vars (validated: only safe characters, since it becomes JavaScript). One image works for every environment; no rebuild to change the Google client id or the backend address.
+- Caching: hashed `/assets/*` for a year, `index.html` no-cache, `config.js` no-store. Security headers are in a snippet included in every location (an `add_header` inside a location replaces the server-level ones).
+- **Backend:** uvicorn `--proxy-headers`, so the real client and `https` come through from nginx/ingress.
+- **Publishing:** after green CI on `main`, images are built natively for amd64 and arm64 (GitHub's free ARM runner, no QEMU emulation), pushed to ghcr.io with the built-in token, then merged into one multi-arch tag (`:<sha>` and `:latest`). Deployments use the SHA tag, so a rollback is "deploy the previous SHA".
+- CI smoke-tests both production images, including the embedding model with Hugging Face offline (proves it's baked in).
+
 ### Note: duplicate check (2026-12-16)
 - Runs on every save (upload confirm and manual add). Only products with the **same purchase date** are compared; without a date nothing is flagged.
 - Same item = brands don't conflict, and model numbers match (if both known) or names are very similar (normalized, ≥ 0.8 similarity or one contains the other).

@@ -114,12 +114,46 @@ jobs:
 
       - uses: docker/setup-buildx-action@v4
 
-      # Build only (no push). Layers are cached between runs, so an unchanged
-      # requirements.txt doesn't reinstall packages or re-download the model.
+      # Build only (no push), and load it into Docker so we can run it below.
+      # Layers are cached between runs, so an unchanged requirements.txt doesn't
+      # reinstall packages or re-download the model.
       - name: Build ${{ matrix.service }}
         uses: docker/build-push-action@v7
         with:
           context: ${{ matrix.service }}
-          push: false
+          load: true
+          tags: memoory-${{ matrix.service }}:ci
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+      # Smoke test: the image imports, has Tesseract, and the baked-in embedding
+      # model works with the internet switched off for Hugging Face.
+      - name: Smoke test backend image
+        if: matrix.service == 'backend'
+        run: |
+          docker run --rm -e HF_HUB_OFFLINE=1 memoory-backend:ci sh -c '
+            tesseract --version | head -1 &&
+            python -c "import app.main, app.worker, app.seed; print(\"imports ok\")" &&
+            python -c "from app.embeddings import get_embedder; v = get_embedder().embed_query(\"is the motor covered\"); assert len(v) == 384; print(\"model ok\", len(v))"'
+
+      # Smoke test: nginx starts, writes config.js, serves the app, falls back to
+      # index.html for app routes, sends the security headers, and refuses a bad setting.
+      - name: Smoke test frontend image
+        if: matrix.service == 'frontend'
+        run: |
+          docker run -d --name web -p 8080:8080 -e GOOGLE_CLIENT_ID=ci-test.apps.googleusercontent.com memoory-frontend:ci
+          for i in $(seq 1 20); do curl -fs http://localhost:8080/ >/dev/null && break; sleep 1; done
+          curl -fs http://localhost:8080/ | grep -q '<div id="root">'
+          curl -fs http://localhost:8080/products/123 | grep -q '<div id="root">'
+          curl -fs http://localhost:8080/config.js | grep -q 'ci-test.apps.googleusercontent.com'
+          curl -fsI http://localhost:8080/ | grep -qi 'x-content-type-options: nosniff'
+          docker logs web 2>&1 | grep -q 'wrote config.js'
+          # A bad setting must stop the container (non-zero exit), not hang (124 = timeout).
+          set +e
+          timeout 30 docker run --rm -e API_URL='x";alert(1)//' memoory-frontend:ci
+          code=$?
+          set -e
+          if [ "$code" -eq 0 ] || [ "$code" -eq 124 ]; then
+            echo "bad API_URL was not refused (exit $code)" && exit 1
+          fi
+          docker rm -f web

@@ -26,4 +26,7 @@ USER appuser
 EXPOSE 8000
 
 # Apply database migrations, then start the API.
-CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+# --proxy-headers: trust X-Forwarded-For/-Proto from nginx in front of us, so
+# logs show the real client and "https" is known. In Kubernetes the backend is
+# only reachable from inside the cluster, so trusting any forwarder is safe.
+CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips='*'"]

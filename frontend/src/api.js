@@ -2,7 +2,9 @@
 // The session lives in an httpOnly cookie set by the backend, so the browser
 // sends it for us; JavaScript never sees or stores the token.
 
-const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
+import { config } from "./config.js";
+
+const API_URL = config.apiUrl;
 
 /**
  * Error thrown for any non-2xx response. `status` lets callers treat 401 specially;
