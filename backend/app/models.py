@@ -313,3 +313,22 @@ class Notification(TimestampMixin, Base):
     dismissed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     product: Mapped[Product] = relationship()
+
+
+class ApiToken(TimestampMixin, Base):
+    """A personal access token that lets an AI assistant read the user's data over MCP.
+
+    The user creates one in the app and pastes it into their AI tool once. We
+    store only its SHA-256 hash, so a database leak doesn't leak usable tokens.
+    (A fast hash is enough here: the token is 32 random bytes, not a password
+    someone could guess.) Deleting the row revokes the token at once.
+    """
+    __tablename__ = "api_tokens"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(80))                     # e.g. "Claude Desktop"
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)  # sha256 hex
+    prefix: Mapped[str] = mapped_column(String(16))                   # "mem_AbCd12", to tell tokens apart
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

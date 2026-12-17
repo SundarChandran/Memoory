@@ -9,9 +9,8 @@ Household product lifecycle tracker. Upload your bills and warranty cards. The a
 ## Repo layout
 ```
 frontend/          React + Vite UI
-backend/           FastAPI: API, extraction, RAG, agents
+backend/           FastAPI: API, extraction, RAG, MCP server (app/mcp_server.py), agents
 worker/            YAML workflow engine + notifications
-mcp-server/        MCP tools
 deploy/            k3s: Kubernetes manifests (k8s/), cluster setup, scripts
 .github/workflows/ CI/CD
 docs/              Architecture and decisions
@@ -44,6 +43,21 @@ The backend applies database migrations automatically on start.
 
 **Fallback LLM (optional):** `docker compose --profile ollama up` also starts Ollama (downloads a ~2 GB model once). Set `OLLAMA_URL=http://ollama:11434` in `.env`, and when Claude fails (or there's no API key), bills are read and questions answered by the local model instead.
 
+### Use Memoory from Claude (MCP)
+Memoory is also an MCP server, so an AI assistant can look up your purchases, covers and reminders, and ask questions about your bills. Every tool is read-only.
+
+1. In the app, click **Connect AI**, name the token (e.g. "Claude Code") and **Create token**. Copy it; it's shown only once.
+2. Add the server. The panel shows both snippets with your token filled in:
+   - **Claude Code:**
+     ```
+     claude mcp add --transport http memoory https://memoory.duckdns.org/api/mcp \
+       --header "Authorization: Bearer mem_..."
+     ```
+   - **Claude Desktop:** add the `mcpServers` JSON from the panel to `claude_desktop_config.json` (it uses `npx mcp-remote` to reach the server; needs Node.js), then restart Claude Desktop.
+3. Ask, e.g. *"What warranties end in the next 60 days?"* or *"Is my washing machine motor covered?"*
+
+Tools: `search_products`, `get_product`, `upcoming_expiries`, `list_reminders`, `ask_my_bills`. Revoke a token in the same panel and that app loses access at once. Locally the server is `http://localhost:8000/mcp`. To try it without an AI app: `npx @modelcontextprotocol/inspector`, transport "Streamable HTTP", that URL, and an `Authorization: Bearer mem_...` header.
+
 ### API so far
 
 | Method | Path | What |
@@ -66,6 +80,8 @@ The backend applies database migrations automatically on start.
 | POST | `/ask` | Ask a question; answered from your documents with cited sources (RAG) |
 | GET | `/notifications` | Bell list (unread first) |
 | POST | `/notifications/{id}/read`, `/notifications/read-all`, `/notifications/{id}/dismiss` | Read / dismiss |
+| GET / POST / DELETE | `/tokens`, `/tokens/{id}` | Personal access tokens for AI assistants (the token is returned only by POST) |
+| POST | `/mcp` | MCP server (streamable HTTP); needs `Authorization: Bearer mem_...` |
 
 **Live reload:** `docker-compose.override.yml` mounts `backend/` and `frontend/` into their containers, so saving a file updates the API or the page by itself. No rebuild needed.
 Rebuild only when you change `requirements.txt`, `package.json` or a `Dockerfile`:
@@ -136,4 +152,4 @@ CI never calls the Anthropic API (tests mock the LLM; one job runs a real Ollama
 One Oracle Cloud Always Free ARM VM running k3s (single-node Kubernetes), HTTPS from Let's Encrypt. Step by step: [deploy/README.md](deploy/README.md).
 
 ## Status
-🚧 Login, products with covers (warranty, guarantee, parts, insurance, AMC), bill upload (OCR + LLM, multiple documents, duplicate check) and Ask (RAG with citations) done. Daily worker + notifications (YAML rules) done. CI (GitHub Actions) done. Kubernetes manifests for k3s on Oracle Cloud done. Live at https://memoory.duckdns.org (k3s on Oracle Cloud), nightly database backups, automatic deploys from `main`. Ollama fallback LLM done. Next: MCP server, A2A agents.
+🚧 Login, products with covers (warranty, guarantee, parts, insurance, AMC), bill upload (OCR + LLM, multiple documents, duplicate check) and Ask (RAG with citations) done. Daily worker + notifications (YAML rules) done. CI (GitHub Actions) done. Kubernetes manifests for k3s on Oracle Cloud done. Live at https://memoory.duckdns.org (k3s on Oracle Cloud), nightly database backups, automatic deploys from `main`. Ollama fallback LLM done. MCP server (read-only tools, personal access tokens) done. Next: A2A agents.
