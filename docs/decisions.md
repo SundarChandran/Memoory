@@ -23,7 +23,7 @@ Out of scope: EMI or payment tracking, and bill payments (CRED already does this
 | Workflow DSL | YAML rules run by a background worker |
 | CI/CD | GitHub Actions (public repo, free runners) |
 | Hosting | k3s on Oracle Cloud Always Free |
-| Integration | MCP server + A2A agents |
+| Integration | MCP server (A2A agents built in PR #26, on hold) |
 
 ### Note: login flow (2026-12-13)
 1. React shows the "Sign in with Google" button and receives an **ID token**.
@@ -55,7 +55,7 @@ Why not the full OAuth redirect flow: we only need identity, not access to Googl
 - Every LLM value is validated with the same Pydantic rules as user input. A bad value is dropped, not saved, and becomes a question.
 - The backend decides *which* fields are missing; the LLM only writes the question text (with a default if its text is unusable).
 - Cover rule: Indian products have a warranty, a guarantee, or both. Cover counts as missing only when **both** are empty, so a guarantee-only bill gets no warranty question. 0 years is a valid answer ("no cover").
-- Questions appear on the review form for now. The chat-style fill-in (section 5, step 4) comes with the Extractor agent.
+- Questions appear on the review form for now. The chat-style fill-in (section 5, step 4) is not built yet.
 - Nothing becomes a product until the user presses Save (`POST /documents/{id}/confirm`). A failed read still lets the user fill the form by hand.
 - The bill text is never logged.
 - Documents found later: `POST /products/{id}/documents` links the files at once; values the product doesn't have yet come back as suggestions, applied only when the user presses Apply. Existing values are never overwritten.
@@ -157,6 +157,8 @@ The backend talks plain **S3 API through boto3**, so the storage provider can ch
 6. The document is chunked and embedded into pgvector for RAG.
 
 ## 6. Agents (A2A)
+On hold (2026-12-17). Built in PR #26 (Coverage Advisor that delegates bill reading to a Bill Reader agent over A2A) but not merged; the app works without it.
+The original plan:
 - **Extractor agent**: OCR output → structured fields, and asks the follow-up questions for missing ones.
 - **Advisor agent**: lifespan estimates, danger flags, and answers to coverage questions.
 
