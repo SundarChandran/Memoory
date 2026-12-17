@@ -24,7 +24,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, and_, false, or_, select
 from sqlalchemy.orm import Session, selectinload
 from starlette.types import Receive, Scope, Send
 
@@ -163,16 +163,36 @@ def product_info(product: Product, today: date) -> ProductInfo:
 
 # ---------- Tools (sync: the SDK runs them in a worker thread) ----------
 
+def word_matches(word: str) -> ColumnElement[bool]:
+    """SQL condition: `word` appears in the product's details or in one of its covers.
+
+    Product: name, brand, model, store. Cover: its type ("Insurance", "AMC"...),
+    name, provider, policy number. Case-insensitive, part of a word is enough.
+    """
+    # Escape LIKE's wildcards so "50%" or "a_b" are searched literally.
+    like = "%" + word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    kinds = [kind for kind, label in COVER_NAMES.items() if word in label.lower()]
+    cover_match = or_(Cover.name.ilike(like, escape="\\"), Cover.provider.ilike(like, escape="\\"),
+                      Cover.policy_number.ilike(like, escape="\\"),
+                      Cover.kind.in_(kinds) if kinds else false())
+    return or_(*(column.ilike(like, escape="\\") for column in
+                 (Product.name, Product.brand, Product.model, Product.store)),
+               Product.covers.any(cover_match))
+
+
 def find_products(db: Session, user_id: uuid.UUID, query: str, status: str) -> list[ProductInfo]:
-    """Products matching the search text (name, brand, model or store) and status."""
+    """Products matching every word of the search text, with the given status.
+
+    "car insurance" finds a product whose cover is car insurance even when the
+    product itself is just called "Swift VXi": each word may match a different
+    field (see `word_matches`).
+    """
     stmt = (select(Product).where(Product.user_id == user_id,
                                   Product.status.in_(STATUS_FILTER[status]))
             .options(selectinload(Product.covers)).order_by(Product.created_at.desc()))
-    text = query.strip()
-    if text:
-        like = f"%{text}%"
-        stmt = stmt.where(Product.name.ilike(like) | Product.brand.ilike(like)
-                          | Product.model.ilike(like) | Product.store.ilike(like))
+    words = query.lower().split()
+    if words:
+        stmt = stmt.where(and_(*(word_matches(w) for w in words)))
     today = clock.today()
     return [product_info(p, today) for p in db.scalars(stmt.limit(MAX_RESULTS)).all()]
 
@@ -180,10 +200,14 @@ def find_products(db: Session, user_id: uuid.UUID, query: str, status: str) -> l
 @mcp.tool(annotations=READ_ONLY)
 def search_products(ctx: Context, query: str = "",
                     status: Literal["active", "archive", "replaced", "all"] = "active") -> list[ProductInfo]:
-    """Find the user's products by name, brand, model or store, with their covers.
+    """Find the user's products, with their covers (warranty, insurance, AMC...).
+
+    Every word must appear somewhere in the product (name, brand, model, store) or
+    its covers (type, name, provider, policy number), e.g. "car insurance",
+    "LG washing", "Croma", "AMC". Empty lists everything.
 
     Args:
-        query: Words to look for, e.g. "washing machine" or "Croma". Empty lists everything.
+        query: Words to look for. Empty lists everything.
         status: active (in use, covered), archive (every cover ended), replaced, or all.
     """
     user_id = user_id_from(ctx)

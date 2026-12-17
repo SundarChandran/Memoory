@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { createProduct, listProducts, replaceProduct } from "../api.js";
 import AskBox from "./AskBox.jsx";
-import { nextEnding } from "./CoverList.jsx";
+import { COVER_KINDS, nextEnding } from "./CoverList.jsx";
 import Logo from "./Logo.jsx";
 import ProductCard from "./ProductCard.jsx";
 import ProductForm from "./ProductForm.jsx";
@@ -36,15 +36,22 @@ export function greeting(now = new Date()) {
 }
 
 /**
- * True if the product matches the search text (name, brand, model or store).
+ * True if every word of the search text appears somewhere in the product or its
+ * covers, so "car insurance" finds a "Swift VXi" with a car insurance cover.
+ * Same rule as the MCP server's search_products.
  *
  * @param {object} product
  * @param {string} search Lower-case search text; empty matches everything.
  */
 export function matchesSearch(product, search) {
-  if (!search) return true;
-  return [product.name, product.brand, product.model, product.store]
-    .some((value) => value?.toLowerCase().includes(search));
+  const words = search.split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
+  const fields = [product.name, product.brand, product.model, product.store];
+  for (const cover of product.covers ?? []) {
+    fields.push(COVER_KINDS[cover.kind], cover.name, cover.provider, cover.policy_number);
+  }
+  const text = fields.filter(Boolean).join("\n").toLowerCase();
+  return words.every((word) => text.includes(word));
 }
 
 /**
