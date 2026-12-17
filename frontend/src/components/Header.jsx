@@ -1,3 +1,4 @@
+import Logo from "./Logo.jsx";
 import NotificationBell from "./NotificationBell.jsx";
 
 /**
@@ -8,7 +9,7 @@ import NotificationBell from "./NotificationBell.jsx";
 export default function Header({ user, onLogout }) {
   return (
     <header className="header">
-      <span className="brand">Memoory</span>
+      <span className="brand"><Logo size={30} /> Memoory</span>
       <div className="user">
         <NotificationBell />
         {user.avatar_url && (

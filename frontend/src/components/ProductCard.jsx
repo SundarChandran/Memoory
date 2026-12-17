@@ -110,10 +110,12 @@ function CheckIcon() {
  *   onReplace: (id: string) => void,
  *   onChanged: () => void,
  *   showStatus?: boolean,
+ *   index?: number,
  * }} props onChanged reloads the list after documents or fields change.
  *   showStatus adds an "Archive" / "Replaced" label (used by the All tab).
+ *   index: position in the list, for the staggered entrance.
  */
-export default function ProductCard({ product, onReplace, onChanged, showStatus = false }) {
+export default function ProductCard({ product, onReplace, onChanged, showStatus = false, index = 0 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [suggestions, setSuggestions] = useState(null);
@@ -164,9 +166,15 @@ export default function ProductCard({ product, onReplace, onChanged, showStatus 
   const guaranteeEnd = activeGuaranteeEnd(product);
   const shown = keyDate(product);
   const subtitle = [product.brand, product.model].filter(Boolean).join(" ");
+  // Colour of the card's top edge: the card's state at a glance.
+  const tone = product.status === "replaced" ? "replaced"
+    : ending ? "warn"
+    : shown.tone === "expired" ? "expired"
+    : "ok";
 
   return (
-    <li className="card">
+    // --i staggers the cards' entrance (capped, so a long list doesn't wait).
+    <li className={`card tone-${tone}`} style={{ "--i": Math.min(index, 8) }}>
       {guaranteeEnd && (
         <span
           className="guarantee-tick"

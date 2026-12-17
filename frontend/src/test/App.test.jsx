@@ -54,7 +54,7 @@ describe("App", () => {
     const fetchMock = mockBackend({
       "GET /auth/me": [401, { detail: "Not logged in" }],
       "POST /auth/google": [200, USER],
-      "GET /products?status=active": [200, [PRODUCT]],
+      "GET /products": [200, [PRODUCT]],
     });
     render(<App />);
     await userEvent.click(await screen.findByText("Sign in with Google"));
@@ -82,8 +82,7 @@ describe("App", () => {
   it("switches tabs and logs out", async () => {
     mockBackend({
       "GET /auth/me": [200, USER],
-      "GET /products?status=active": [200, []],
-      "GET /products?status=replaced": [200, [{ ...PRODUCT, status: "replaced" }]],
+      "GET /products": [200, [{ ...PRODUCT, status: "replaced" }]],
       "POST /auth/logout": [204, null],
     });
     render(<App />);
@@ -100,7 +99,7 @@ describe("App", () => {
   it("adds a product, sending only the fields that were filled in", async () => {
     const fetchMock = mockBackend({
       "GET /auth/me": [200, USER],
-      "GET /products?status=active": [200, []],
+      "GET /products": [200, []],
       "POST /products": [201, { ...PRODUCT, name: "Fridge" }],
     });
     render(<App />);
@@ -120,7 +119,7 @@ describe("App", () => {
   it("uploads a bill and a guarantee slip, shows the questions, and saves the product", async () => {
     const fetchMock = mockBackend({
       "GET /auth/me": [200, USER],
-      "GET /products?status=active": [200, []],
+      "GET /products": [200, []],
       "POST /documents": [201, {
         status: "review", error: null,
         fields: { name: "LG Washing Machine", cost: "45999.00", purchase_date: "2026-11-02",
@@ -165,7 +164,7 @@ describe("App", () => {
   it("lets the user fill the form when the bill can't be read", async () => {
     mockBackend({
       "GET /auth/me": [200, USER],
-      "GET /products?status=active": [200, []],
+      "GET /products": [200, []],
       "POST /documents": [201, {
         status: "failed", error: "No text found. Try a clearer, well-lit photo.", fields: {}, questions: [],
         documents: [{ id: "d3", filename: "blurry.jpg", doc_type: "bill", extraction_status: "failed",
@@ -183,7 +182,7 @@ describe("App", () => {
   it("asks before saving a possible duplicate, then saves when the user agrees", async () => {
     const fetchMock = mockBackend({
       "GET /auth/me": [200, USER],
-      "GET /products?status=active": [200, []],
+      "GET /products": [200, []],
       "POST /products": [409, { detail: {
         code: "possible_duplicate", product_id: "p1",
         message: '"Mixer" bought on 1 Oct 2026 is already saved. If this is a different item, choose Save anyway.',
@@ -203,7 +202,7 @@ describe("App", () => {
   it("shows an exact duplicate as an error with no way to save it", async () => {
     mockBackend({
       "GET /auth/me": [200, USER],
-      "GET /products?status=active": [200, []],
+      "GET /products": [200, []],
       "POST /products": [409, { detail: {
         code: "duplicate", product_id: "p1",
         message: 'Duplicate entry: "Mixer" from invoice INV-9 is already saved.',
@@ -220,7 +219,7 @@ describe("App", () => {
   it("adds a guarantee slip to a saved product and applies the suggestion", async () => {
     const fetchMock = mockBackend({
       "GET /auth/me": [200, USER],
-      "GET /products?status=active": [200, [{
+      "GET /products": [200, [{
         ...PRODUCT, documents: [{ id: "d1", filename: "bill.pdf", doc_type: "bill" }],
       }]],
       "POST /products/p1/documents": [201, {
@@ -244,7 +243,7 @@ describe("App", () => {
   it("asks a question and shows the answer with linked sources", async () => {
     const fetchMock = mockBackend({
       "GET /auth/me": [200, USER],
-      "GET /products?status=active": [200, []],
+      "GET /products": [200, []],
       "POST /ask": [200, {
         answer: "Yes, the motor is covered for 10 years [S1].", found: true,
         sources: [{ id: "S1", kind: "document", product_id: "p1", product_name: "LG Washer",
@@ -265,7 +264,7 @@ describe("App", () => {
   it("shows a not-found answer without sources", async () => {
     mockBackend({
       "GET /auth/me": [200, USER],
-      "GET /products?status=active": [200, []],
+      "GET /products": [200, []],
       "POST /ask": [200, { answer: "I couldn't find anything about that in your documents yet.", found: false, sources: [] }],
     });
     render(<App />);
@@ -278,7 +277,7 @@ describe("App", () => {
   it("shows the green guarantee tick only while the guarantee runs", async () => {
     mockBackend({
       "GET /auth/me": [200, USER],
-      "GET /products?status=active": [200, [
+      "GET /products": [200, [
         { ...PRODUCT, id: "p1", name: "Induction Cooktop",
           covers: [{ id: "g1", kind: "guarantee", name: null, end_date: "2099-01-01" }] },
         { ...PRODUCT, id: "p2", name: "Earbuds",
@@ -306,7 +305,7 @@ describe("App", () => {
     };
     const fetchMock = mockBackend({
       "GET /auth/me": [200, USER],
-      "GET /products?status=active": [200, [car]],
+      "GET /products": [200, [car]],
       "POST /products/car/covers": [201, car],
     });
     render(<App />);
@@ -328,7 +327,6 @@ describe("App", () => {
   it("All tab lists every product and labels archived and replaced ones", async () => {
     const fetchMock = mockBackend({
       "GET /auth/me": [200, USER],
-      "GET /products?status=active": [200, [PRODUCT]],
       "GET /products": [200, [
         PRODUCT,
         { ...PRODUCT, id: "p2", name: "Old Laptop", status: "warranty_expired",
@@ -354,7 +352,7 @@ describe("App", () => {
     });
     const fetchMock = mockBackend({
       "GET /auth/me": [200, USER],
-      "GET /products?status=active": [200, []],
+      "GET /products": [200, []],
       "GET /notifications": [200, [
         note("n1", "Comprehensive car insurance for Swift VXi ends on 24 Dec 2026 (in 8 days)."),
         note("n2", "Warranty for Godrej Fridge ends on 10 Jan 2027 (in 25 days)."),
@@ -400,3 +398,58 @@ async function waitForBody(fetchMock, pathAndQuery, method = "POST") {
   });
   return JSON.parse(options.body);
 }
+
+describe("Themed products page", () => {
+  beforeEach(() => vi.unstubAllGlobals());
+
+  /** A product whose warranty ends in 10 days (so it counts as "ending soon"). */
+  function endingSoon() {
+    const soon = new Date();
+    soon.setDate(soon.getDate() + 10);
+    const end = `${soon.getFullYear()}-${String(soon.getMonth() + 1).padStart(2, "0")}-${String(soon.getDate()).padStart(2, "0")}`;
+    return { ...PRODUCT, id: "tv", name: "Sony TV", brand: "Sony", missing_fields: [],
+      covers: [{ id: "w", kind: "warranty", name: null, end_date: end }] };
+  }
+
+  it("greets the user, counts the tabs and filters to what ends soon", async () => {
+    mockBackend({
+      "GET /auth/me": [200, USER],
+      "GET /products": [200, [PRODUCT, endingSoon(), { ...PRODUCT, id: "old", name: "Old phone", status: "replaced" }]],
+    });
+    render(<App />);
+    expect(await screen.findByText(/, Sundar$/)).toBeInTheDocument();
+    expect(await screen.findByText("Memoory is keeping track of 2 things for you.", { exact: false }))
+      .toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "All" })).toHaveTextContent("All3");   // count badge
+
+    await userEvent.click(screen.getByRole("button", { name: "1 ending soon" }));
+    expect(screen.getByText("Sony TV")).toBeInTheDocument();
+    expect(screen.queryByText("Washing machine")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /Clear filter/ }));
+    expect(screen.getByText("Washing machine")).toBeInTheDocument();
+  });
+
+  it("finds products by name, brand or store as you type", async () => {
+    mockBackend({ "GET /auth/me": [200, USER], "GET /products": [200, [PRODUCT, endingSoon()]] });
+    render(<App />);
+    await userEvent.type(await screen.findByLabelText("Find a product"), "sony");
+    expect(screen.getByText("Sony TV")).toBeInTheDocument();
+    expect(screen.queryByText("Washing machine")).not.toBeInTheDocument();
+
+    await userEvent.type(screen.getByLabelText("Find a product"), "zzz");
+    expect(screen.getByText("Nothing matches. Try another word or clear the filter.")).toBeInTheDocument();
+  });
+
+  it("asks an example question with one tap", async () => {
+    const fetchMock = mockBackend({
+      "GET /auth/me": [200, USER],
+      "GET /products": [200, []],
+      "POST /ask": [200, { answer: "Nothing ends this month.", found: true, sources: [] }],
+    });
+    render(<App />);
+    await userEvent.click(await screen.findByRole("button", { name: "What expires this month?" }));
+    expect(await waitForBody(fetchMock, "/ask")).toEqual({ question: "What expires this month?" });
+    expect(await screen.findByText("Nothing ends this month.")).toBeInTheDocument();
+  });
+});

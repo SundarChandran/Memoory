@@ -40,7 +40,7 @@ export default function App() {
     <>
       <Header user={user} onLogout={handleLogout} />
       <main className="container">
-        <ProductsPage />
+        <ProductsPage user={user} />
       </main>
     </>
   );

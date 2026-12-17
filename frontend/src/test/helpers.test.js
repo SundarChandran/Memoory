@@ -4,6 +4,7 @@ import { splitCitations } from "../components/AskBox.jsx";
 import { coverLabel, nextEnding } from "../components/CoverList.jsx";
 import { cleanFields, hiddenFields } from "../components/ProductForm.jsx";
 import { daysUntil, formatDate, guaranteeActive, keyDate } from "../components/ProductCard.jsx";
+import { greeting, matchesSearch } from "../components/ProductsPage.jsx";
 
 describe("daysUntil", () => {
   const today = new Date(2026, 11, 15); // 15 Dec 2026, local time
@@ -104,5 +105,29 @@ describe("keyDate", () => {
     expect(keyDate({ status: "active", covers: [] }, today).date).toBeNull();
     expect(keyDate({ status: "replaced", covers: [], replaced_at: "2026-10-05T10:00:00Z" }, today))
       .toEqual({ label: "Replaced on", date: "2026-10-05", tone: "plain" });
+  });
+});
+
+describe("greeting", () => {
+  it("follows the time of day", () => {
+    expect(greeting(new Date(2026, 11, 17, 8))).toBe("Good morning");
+    expect(greeting(new Date(2026, 11, 17, 13))).toBe("Good afternoon");
+    expect(greeting(new Date(2026, 11, 17, 20))).toBe("Good evening");
+  });
+});
+
+describe("matchesSearch", () => {
+  const tv = { name: "Bravia 55", brand: "Sony", model: "KD-55X80L", store: "Croma" };
+
+  it("matches name, brand, model or store, and everything when empty", () => {
+    expect(matchesSearch(tv, "sony")).toBe(true);
+    expect(matchesSearch(tv, "x80l")).toBe(true);
+    expect(matchesSearch(tv, "croma")).toBe(true);
+    expect(matchesSearch(tv, "")).toBe(true);
+    expect(matchesSearch(tv, "lg")).toBe(false);
+  });
+
+  it("copes with missing fields", () => {
+    expect(matchesSearch({ name: "Fan", brand: null }, "havells")).toBe(false);
   });
 });
