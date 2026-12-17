@@ -221,6 +221,7 @@ jobs:
           kubectl kustomize deploy/k8s > /tmp/memoory.yaml
           # The domain must have reached the Ingress (replacements worked).
           grep -q 'host: memoory.duckdns.org' /tmp/memoory.yaml
+          grep -q 'PUBLIC_API_URL: https://memoory.duckdns.org/api' /tmp/memoory.yaml   # A2A cards
           # A deploy for one commit pins both images to it (deploy.sh writes an overlay).
           sha=0123456789abcdef0123456789abcdef01234567
           IMAGE_TAG=$sha ./deploy/scripts/deploy.sh --print > /tmp/release.yaml

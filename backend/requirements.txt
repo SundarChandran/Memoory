@@ -16,5 +16,6 @@ pypdfium2==5.*
 pillow==13.*
 fastembed==0.10.*
 pyyaml==6.*
+a2a-sdk[http-server]==1.4.*   # A2A agents (app/agents/)
 mcp==2.3.*                  # MCP server for AI assistants (app/mcp_server.py)
 tzdata

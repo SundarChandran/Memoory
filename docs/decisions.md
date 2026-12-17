@@ -157,8 +157,19 @@ The backend talks plain **S3 API through boto3**, so the storage provider can ch
 6. The document is chunked and embedded into pgvector for RAG.
 
 ## 6. Agents (A2A)
-- **Extractor agent**: OCR output → structured fields, and asks the follow-up questions for missing ones.
-- **Advisor agent**: lifespan estimates, danger flags, and answers to coverage questions.
+Built in PR #26 (2026-12-17), with the official A2A Python SDK (`a2a-sdk` 1.4, protocol 1.0, JSON-RPC binding):
+- **Bill Reader** (`/a2a/bill-reader`): reads a bill (PDF/JPEG/PNG or its text) with the same OCR + LLM pipeline as uploads and returns the fields. Saves nothing.
+- **Coverage Advisor** (`/a2a/advisor`): answers "am I covered?" from the user's bills (the same RAG as Ask) and lists the covers still in force on the products the answer is about. Sent a bill, it **delegates the reading to the Bill Reader over A2A**: it fetches the Bill Reader's Agent Card, calls the endpoint the card names, and advises on the result.
+
+(The earlier plan named an "Extractor" and an "Advisor"; the Extractor became the Bill Reader. Lifespan estimates and danger flags are not in this version.)
+
+### Note: A2A agents (2026-12-17)
+- **Why A2A next to MCP:** MCP gives an AI assistant *tools* to call; A2A lets one *agent* hand a whole task to another agent and get a result back, without knowing how it works inside. The Advisor doesn't know about OCR or prompts; it only knows the Bill Reader's card ("reads a bill, returns fields").
+- **Discovery:** each agent publishes an Agent Card at `<path>/.well-known/agent-card.json`: name, skills with examples, input types, endpoint, and how to authenticate. Cards are public; sending messages needs a token.
+- **Auth:** the same personal access tokens as MCP (shared `app/token_auth.py`), declared in the card as an HTTP bearer scheme. The Advisor calls the Bill Reader **with the user's own token**, so the Bill Reader acts for that user and never more.
+- **Where they run:** in the backend, like MCP. The card shows the public URL (`PUBLIC_API_URL`, filled from `site.env` by kustomize); the Advisor reaches the Bill Reader inside the pod (`INTERNAL_API_URL`, 127.0.0.1) instead of going out to the internet and back.
+- **One message per request** (no long-running tasks, no streaming): answers take seconds with Claude. Errors (no file, damaged PDF, LLM down, Bill Reader unreachable) come back as a plain message, not a protocol error.
+- **Tests** use the official A2A client in-process, including the real Advisor -> Bill Reader handoff; the LLM and OCR are mocked. Running the agents for real over HTTP found that an OCR error crashed the Bill Reader; that's fixed and has its own test.
 
 ## 7. MCP server tools
 Built in PR #24 (2026-12-17). Read-only, five tools:
