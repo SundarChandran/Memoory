@@ -5,6 +5,8 @@ import { GoogleOAuthProvider } from "@react-oauth/google";
 
 import App from "./App.jsx";
 import { config } from "./config.js";
+// Heading font, bundled with the app (no request to Google Fonts).
+import "@fontsource-variable/bricolage-grotesque";
 import "./styles.css";
 
 // Public value (it is visible in the browser anyway), but it's configuration, not code.

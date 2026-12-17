@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 320 320" fill="none" stroke="#0a6fae" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity="0.08">
+  <!-- Background tile: line drawings of things a household buys and keeps bills for. -->
+  <!-- washing machine -->
+  <g transform="translate(24 22) rotate(-6)"><rect x="0" y="0" width="44" height="52" rx="5"/><path d="M0 12h44"/><circle cx="22" cy="32" r="12"/><circle cx="22" cy="32" r="6"/><circle cx="8" cy="6" r="1.5"/><circle cx="14" cy="6" r="1.5"/></g>
+  <!-- television -->
+  <g transform="translate(150 30) rotate(4)"><rect x="0" y="0" width="70" height="44" rx="4"/><path d="M28 52h14M35 44v8"/></g>
+  <!-- refrigerator -->
+  <g transform="translate(262 90) rotate(-3)"><rect x="0" y="0" width="34" height="70" rx="5"/><path d="M0 26h34M7 10v8M7 34v12"/></g>
+  <!-- phone -->
+  <g transform="translate(110 120) rotate(10)"><rect x="0" y="0" width="26" height="46" rx="5"/><path d="M10 40h6"/></g>
+  <!-- laptop -->
+  <g transform="translate(20 150) rotate(-4)"><rect x="6" y="0" width="52" height="34" rx="3"/><path d="M0 40h64l-4 6H4z"/></g>
+  <!-- bill -->
+  <g transform="translate(180 140) rotate(-8)"><path d="M0 0h36v50l-6-4-6 4-6-4-6 4-6-4-6 4z"/><path d="M8 12h20M8 20h20M8 28h12"/></g>
+  <!-- ceiling fan -->
+  <g transform="translate(80 250) rotate(12)"><circle cx="0" cy="0" r="6"/><path d="M0-6v-10M6 3l26 8M-6 3l-26 8M0 6l0 24"/></g>
+  <!-- scooter -->
+  <g transform="translate(180 240) rotate(-2)"><circle cx="8" cy="40" r="8"/><circle cx="62" cy="40" r="8"/><path d="M16 40h30l8-26h8M54 14l-6-10h-8M8 32l12-10h22"/></g>
+  <!-- shield (cover) -->
+  <g transform="translate(270 220) rotate(6)"><path d="M18 0l18 6v14c0 14-8 22-18 26C8 42 0 34 0 20V6z"/><path d="M10 22l6 6 10-11"/></g>
+</svg>

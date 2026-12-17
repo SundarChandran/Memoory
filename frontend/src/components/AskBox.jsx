@@ -2,7 +2,11 @@ import { useState } from "react";
 
 import { askQuestion, documentFileUrl } from "../api.js";
 
-const EXAMPLES = ["Is my washing machine motor covered?", "What expires this month?"];
+const EXAMPLES = [
+  "Is my washing machine motor covered?",
+  "What expires this month?",
+  "Where did I buy the TV?",
+];
 
 /**
  * Splits an answer into text and citation markers, so "[S1]" can be shown as a link.
@@ -25,23 +29,34 @@ export default function AskBox() {
   const [error, setError] = useState(null);
 
   /**
-   * Sends the question and shows the answer.
+   * Sends a question and shows the answer.
    *
-   * @param {SubmitEvent} event
+   * @param {string} text The question.
    */
-  async function handleSubmit(event) {
-    event.preventDefault();
-    if (question.trim().length < 3) return;
+  async function ask(text) {
+    if (text.trim().length < 3) return;
     setAsking(true);
     setError(null);
     setResult(null);
     try {
-      setResult(await askQuestion(question.trim()));
+      setResult(await askQuestion(text.trim()));
     } catch (err) {
       setError(err.message);
     } finally {
       setAsking(false);
     }
+  }
+
+  /** Form submit (Enter or the Ask button). @param {SubmitEvent} event */
+  function handleSubmit(event) {
+    event.preventDefault();
+    ask(question);
+  }
+
+  /** An example chip: fill the box with it and ask straight away. @param {string} text */
+  function askExample(text) {
+    setQuestion(text);
+    ask(text);
   }
 
   return (
@@ -60,6 +75,16 @@ export default function AskBox() {
         </button>
       </form>
 
+      {!result && !asking && !question && (
+        <div className="examples" aria-label="Example questions">
+          {EXAMPLES.map((text) => (
+            <button key={text} type="button" className="chip" onClick={() => askExample(text)}>
+              {text}
+            </button>
+          ))}
+        </div>
+      )}
+      {asking && <p className="muted thinking" role="status">Looking through your bills…</p>}
       {error && <p role="alert" className="error">{error}</p>}
 
       {result && (
