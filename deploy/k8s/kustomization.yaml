@@ -55,3 +55,13 @@ replacements:
         fieldPaths:
           - spec.rules.0.host
           - spec.tls.0.hosts.0
+      # ...and into the public API address the A2A agent cards show:
+      # https://example.invalid/api -> https://<DOMAIN>/api (split on "/", part 2).
+      - select:
+          kind: ConfigMap
+          name: memoory-config
+        fieldPaths:
+          - data.PUBLIC_API_URL
+        options:
+          delimiter: "/"
+          index: 2

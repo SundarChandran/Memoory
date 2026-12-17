@@ -18,7 +18,6 @@ from contextlib import asynccontextmanager
 from datetime import date, timedelta
 from typing import Literal
 
-import anyio.to_thread
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
@@ -32,10 +31,7 @@ from app import clock, rag
 from app.db import SessionLocal
 from app.llm import LLMError
 from app.models import Cover, Notification, Product, ProductStatus
-from app.tokens import user_for_token
-
-# Where the auth check leaves the user id for the tools (in the request's ASGI scope).
-USER_KEY = "memoory_user_id"
+from app.token_auth import USER_KEY, TokenAuth
 MAX_RESULTS = 50
 
 STATUS_FILTER = {
@@ -127,7 +123,7 @@ class Answer(BaseModel):
 # ---------- Helpers ----------
 
 def user_id_from(ctx: Context) -> uuid.UUID:
-    """The token owner, set by `TokenAuth` for this request.
+    """The token owner, set by `TokenAuth` (app/token_auth.py) for this request.
 
     Raises:
         ToolError: No authenticated request (shouldn't happen behind TokenAuth).
@@ -296,44 +292,7 @@ def ask_my_bills(ctx: Context, question: str) -> Answer:
             for s in result.sources])
 
 
-# ---------- HTTP: token check in front of the MCP app ----------
-
-def _lookup(token: str) -> uuid.UUID | None:
-    """Token -> user id (database call; run in a worker thread)."""
-    with SessionLocal() as db:
-        return user_for_token(db, token)
-
-
-class TokenAuth:
-    """ASGI wrapper: 401 unless `Authorization: Bearer <token>` is a valid token.
-
-    On success it puts the user id in the request scope, where the tools read it.
-    """
-
-    def __init__(self, app):
-        self.app = app
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        """Check the token, then hand the request to the MCP app."""
-        if scope["type"] != "http":
-            await self.app(scope, receive, send)
-            return
-        header = dict(scope["headers"]).get(b"authorization", b"").decode("latin-1")
-        scheme, _, token = header.partition(" ")
-        user_id = None
-        if scheme.lower() == "bearer" and token.strip():
-            user_id = await anyio.to_thread.run_sync(_lookup, token.strip())
-        if user_id is None:
-            await send({"type": "http.response.start", "status": 401, "headers": [
-                (b"content-type", b"application/json"),
-                (b"www-authenticate", b'Bearer realm="memoory"'),
-            ]})
-            await send({"type": "http.response.body",
-                        "body": b'{"detail":"Send a Memoory access token: Authorization: Bearer mem_..."}'})
-            return
-        scope[USER_KEY] = user_id
-        await self.app(scope, receive, send)
-
+# ---------- HTTP ----------
 
 def _new_session_manager() -> None:
     """(Re)build the MCP HTTP handler. The SDK's session manager can only be

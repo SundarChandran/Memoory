@@ -7,6 +7,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.routing import Route
 
+from app.agents import advisor, bill_reader
+from app.agents.common import mount_agent
 from app.api import ask, auth, documents, health, notifications, products, tokens
 from app.config import settings
 from app.embeddings import warm_up
@@ -58,3 +60,7 @@ app.include_router(tokens.router)
 # MCP for AI assistants: a plain ASGI route (not a FastAPI endpoint), all methods.
 # Behind nginx it's /api/mcp. Requests need a personal access token (/tokens).
 app.router.routes.append(Route("/mcp", endpoint=mcp_asgi))
+# A2A agents: Bill Reader and Coverage Advisor (app/agents/). Cards are public,
+# requests need the same personal access token as MCP.
+mount_agent(app, bill_reader.PATH, bill_reader.CARD, bill_reader.BillReaderExecutor())
+mount_agent(app, advisor.PATH, advisor.CARD, advisor.AdvisorExecutor())

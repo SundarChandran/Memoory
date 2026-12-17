@@ -9,7 +9,7 @@ Household product lifecycle tracker. Upload your bills and warranty cards. The a
 ## Repo layout
 ```
 frontend/          React + Vite UI
-backend/           FastAPI: API, extraction, RAG, MCP server (app/mcp_server.py), agents
+backend/           FastAPI: API, extraction, RAG, MCP server (app/mcp_server.py), A2A agents (app/agents/)
 worker/            YAML workflow engine + notifications
 deploy/            k3s: Kubernetes manifests (k8s/), cluster setup, scripts
 .github/workflows/ CI/CD
@@ -58,6 +58,17 @@ Memoory is also an MCP server, so an AI assistant can look up your purchases, co
 
 Tools: `search_products` (every word must appear in the product or its covers, so "car insurance" works), `get_product`, `upcoming_expiries`, `list_reminders`, `ask_my_bills`. Revoke a token in the same panel and that app loses access at once. Locally the server is `http://localhost:8000/mcp`. To try it without an AI app: `npx @modelcontextprotocol/inspector`, transport "Streamable HTTP", that URL, and an `Authorization: Bearer mem_...` header.
 
+### A2A agents
+Two agents that other agents (or you) can talk to over the A2A protocol, with the same tokens as MCP:
+- **Coverage Advisor**: `https://memoory.duckdns.org/api/a2a/advisor`. "Is my fridge compressor still covered?" Send it a bill and it hands the reading to the Bill Reader agent (agent-to-agent), then says what cover comes with the purchase.
+- **Bill Reader**: `https://memoory.duckdns.org/api/a2a/bill-reader`. Reads a bill and returns its details; saves nothing.
+
+Each agent's card (skills, input types, auth) is at `<agent URL>/.well-known/agent-card.json`. To try them (inside `backend/`, with a token from **Connect AI**):
+```
+python -m app.agents.cli --token mem_... "When does my car insurance end?"
+python -m app.agents.cli --token mem_... --file bill.pdf "What cover do I get?"
+```
+
 ### API so far
 
 | Method | Path | What |
@@ -82,6 +93,8 @@ Tools: `search_products` (every word must appear in the product or its covers, s
 | POST | `/notifications/{id}/read`, `/notifications/read-all`, `/notifications/{id}/dismiss` | Read / dismiss |
 | GET / POST / DELETE | `/tokens`, `/tokens/{id}` | Personal access tokens for AI assistants (the token is returned only by POST) |
 | POST | `/mcp` | MCP server (streamable HTTP); needs `Authorization: Bearer mem_...` |
+| GET | `/a2a/{advisor,bill-reader}/.well-known/agent-card.json` | A2A Agent Cards (public) |
+| POST | `/a2a/advisor`, `/a2a/bill-reader` | A2A JSON-RPC; needs `Authorization: Bearer mem_...` |
 
 **Live reload:** `docker-compose.override.yml` mounts `backend/` and `frontend/` into their containers, so saving a file updates the API or the page by itself. No rebuild needed.
 Rebuild only when you change `requirements.txt`, `package.json` or a `Dockerfile`:
@@ -152,4 +165,4 @@ CI never calls the Anthropic API (tests mock the LLM; one job runs a real Ollama
 One Oracle Cloud Always Free ARM VM running k3s (single-node Kubernetes), HTTPS from Let's Encrypt. Step by step: [deploy/README.md](deploy/README.md).
 
 ## Status
-🚧 Login, products with covers (warranty, guarantee, parts, insurance, AMC), bill upload (OCR + LLM, multiple documents, duplicate check) and Ask (RAG with citations) done. Daily worker + notifications (YAML rules) done. CI (GitHub Actions) done. Kubernetes manifests for k3s on Oracle Cloud done. Live at https://memoory.duckdns.org (k3s on Oracle Cloud), nightly database backups, automatic deploys from `main`. Ollama fallback LLM done. MCP server (read-only tools, personal access tokens) done. Next: A2A agents.
+🚧 Login, products with covers (warranty, guarantee, parts, insurance, AMC), bill upload (OCR + LLM, multiple documents, duplicate check) and Ask (RAG with citations) done. Daily worker + notifications (YAML rules) done. CI (GitHub Actions) done. Kubernetes manifests for k3s on Oracle Cloud done. Live at https://memoory.duckdns.org (k3s on Oracle Cloud), nightly database backups, automatic deploys from `main`. Ollama fallback LLM done. MCP server (read-only tools, personal access tokens) done. A2A agents (Coverage Advisor delegating to Bill Reader) done. Next: README polish.
