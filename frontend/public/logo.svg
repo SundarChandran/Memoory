@@ -1,10 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Memoory</title>
-  <rect width="64" height="64" rx="16" fill="#2f6f5e"/>
-  <circle cx="28" cy="25" r="14" fill="#fff"/>
-  <path d="M17 31c-4 6-5 13-1 17 3 3 8 2 11-1" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round"/>
-  <path d="M34 13c9-2 17 5 16 14-1 8-7 13-14 11-3-1-5-4-5-8z" fill="#9fd3bf"/>
-  <circle cx="21" cy="21" r="2.2" fill="#2f6f5e"/>
-  <path d="M30 41h18v13l-3-2-3 2-3-2-3 2-3-2-3 2z" fill="#f2b441"/>
-  <path d="M34 46h10M34 50h6" stroke="#2f6f5e" stroke-width="2" stroke-linecap="round"/>
+  <!-- Memoory mark: a brain (memory) in periwinkle on a pale tile. -->
+  <rect width="64" height="64" rx="16" fill="#f6faeb"/>
+  <defs>
+    <clipPath id="left"><rect width="31" height="64"/></clipPath>
+    <g id="half" fill="#556bda">
+      <circle cx="26" cy="20" r="7"/><circle cx="19.5" cy="26" r="6.5"/><circle cx="17.5" cy="34" r="6.5"/>
+      <circle cx="20" cy="41.5" r="6"/><circle cx="26.5" cy="45" r="6"/><rect x="22" y="18" width="12" height="30"/>
+    </g>
+  </defs>
+  <g transform="translate(32 33) scale(0.8) translate(-32 -33)">
+    <use href="#half" clip-path="url(#left)"/>
+    <g transform="translate(64 0) scale(-1 1)"><use href="#half" clip-path="url(#left)"/></g>
+    <g fill="none" stroke="#f6faeb" stroke-width="2.4" stroke-linecap="round">
+      <path d="M31 27c-3 0-5 1-7 3M15 33c3 0 5 1 6 3M31 39c-3 0-5 1-6 4M33 27c3 0 5 1 7 3M49 33c-3 0-5 1-6 3M33 39c3 0 5 1 6 4"/>
+    </g>
+  </g>
 </svg>

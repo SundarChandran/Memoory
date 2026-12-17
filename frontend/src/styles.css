@@ -1,16 +1,18 @@
 /* Plain CSS on purpose: no UI library to learn for a small app.
-   Theme: the Memoory green (from the logo), a mint page with faint drawings of
-   household things, and the logo's amber for "needs attention". */
+   Theme: sky blue, with the logo's periwinkle. The page background moves slowly:
+   drifting light patches and gliding drawings of household things.
+   Amber means "needs attention". */
 :root {
-  --bg: #e8f1ed;            /* mint page */
+  --bg: #eaf6fd;            /* pale sky */
   --card: #ffffff;
-  --text: #18322b;          /* deep green-black ink */
-  --muted: #5b6f68;
-  --line: #d5e3dc;
-  --accent: #2f6f5e;        /* logo green */
-  --accent-dark: #245747;
-  --accent-soft: #e1efe9;
-  --amber: #f2b441;         /* the bill in the logo */
+  --text: #0f2a3d;          /* deep navy ink */
+  --muted: #557085;
+  --line: #cfe3f0;
+  --accent: #0a6fae;        /* sky blue, dark enough for white text */
+  --accent-dark: #085a8e;
+  --accent-soft: #e0f2fe;
+  --brand: #556bda;         /* logo periwinkle */
+  --amber: #f2b441;
   --warn-bg: #fdf1dc;
   --warn-text: #7a4b00;
   --error: #b42318;
@@ -23,7 +25,25 @@
 
 * { box-sizing: border-box; }
 /* Long words (file names, emails, policy numbers) wrap instead of widening the page. */
-body { margin: 0; overflow-wrap: break-word; background: var(--bg) url("/pattern.svg") repeat; }
+/* No body background: the page colour is on :root, so the moving layers below
+   (z-index -1/-2) show between the root colour and the content. */
+body { margin: 0; overflow-wrap: break-word; }
+
+/* Moving sky, behind everything (fixed layers; only transform animates, which is cheap). */
+body::before {          /* soft light patches drifting back and forth */
+  content: ""; position: fixed; inset: -20%; z-index: -2; pointer-events: none;
+  background:
+    radial-gradient(38% 32% at 18% 22%, rgba(56, 189, 248, 0.45), transparent 70%),
+    radial-gradient(32% 28% at 82% 18%, rgba(85, 107, 218, 0.28), transparent 70%),
+    radial-gradient(42% 38% at 62% 88%, rgba(125, 211, 252, 0.5), transparent 70%),
+    radial-gradient(30% 26% at 8% 80%, rgba(186, 230, 253, 0.6), transparent 70%);
+  animation: drift 26s ease-in-out infinite alternate;
+}
+body::after {           /* household drawings gliding diagonally, one tile per minute */
+  content: ""; position: fixed; top: -320px; left: -320px; right: 0; bottom: 0; z-index: -1;
+  pointer-events: none; background: url("/pattern.svg") repeat;
+  animation: glide 60s linear infinite;
+}
 h1, h2, h3, .brand { font-family: var(--heading); }
 img { max-width: 100%; }
 button, .button {
@@ -47,14 +67,14 @@ button:disabled, .button.disabled { opacity: 0.6; cursor: default; }
 .center { text-align: center; margin-top: 30vh; }
 .muted { color: var(--muted); }
 .error { color: var(--error); }
-.brand { display: inline-flex; align-items: center; gap: 0.5rem; font-weight: 700; color: var(--accent); }
+.brand { display: inline-flex; align-items: center; gap: 0.5rem; font-weight: 700; color: var(--brand); }
 .logo { flex: none; display: block; }
 
 .login {
   display: flex; flex-direction: column; align-items: center; gap: 0.75rem;
   margin: 12vh auto 2rem; padding: 0 1rem; text-align: center; max-width: 34rem;
 }
-.login .logo { animation: wave 1.2s ease-out 0.2s both; }   /* the one welcome moment */
+.login .logo { border-radius: 24px; animation: wave 1.2s ease-out 0.2s both, glow 3s ease-in-out 1.4s infinite; }
 .login .brand { font-size: clamp(2.6rem, 9vw, 3.6rem); margin: 0; letter-spacing: -0.02em; }
 .tagline { margin: 0 0 1rem; color: var(--muted); font-size: 1.1rem; }
 .login-points { list-style: none; padding: 0; margin: 2rem 0 0; display: grid; gap: 0.75rem; text-align: left; width: 100%; }
@@ -70,6 +90,7 @@ button:disabled, .button.disabled { opacity: 0.6; cursor: default; }
   border-bottom: 1px solid var(--line);
 }
 .header .brand { font-size: 1.35rem; letter-spacing: -0.01em; }
+.header .logo { border-radius: 8px; box-shadow: 0 0 0 1px var(--line); }
 .user { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
 .avatar { width: 32px; height: 32px; border-radius: 50%; }
 
@@ -106,7 +127,7 @@ button:disabled, .button.disabled { opacity: 0.6; cursor: default; }
 
 /* Empty list and loading placeholders */
 .empty { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; padding: 2.5rem 1rem;
-  text-align: center; color: var(--muted); background: rgba(255, 255, 255, 0.6);
+  text-align: center; color: var(--muted); background: rgba(255, 255, 255, 0.7);
   border: 2px dashed var(--line); border-radius: 14px; }
 .empty p { margin: 0 0 0.5rem; }
 .skeleton { min-height: 170px; background: linear-gradient(90deg, var(--card) 40%, var(--accent-soft) 50%, var(--card) 60%) 0 0 / 300% 100%;
@@ -117,7 +138,7 @@ button:disabled, .button.disabled { opacity: 0.6; cursor: default; }
   display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 1rem;
 }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 1rem;
-  box-shadow: 0 1px 2px rgba(24, 50, 43, 0.06); }
+  box-shadow: 0 1px 3px rgba(15, 42, 61, 0.08); }
 /* Product cards: top edge shows the state; cards rise in once when the list appears */
 .product-list > .card { border-top: 4px solid var(--accent); animation: rise 0.35s ease-out both;
   animation-delay: calc(var(--i, 0) * 45ms); }
@@ -162,7 +183,7 @@ button:disabled, .button.disabled { opacity: 0.6; cursor: default; }
 .answer { margin-top: 0.75rem; }
 .answer > p { margin: 0 0 0.5rem; line-height: 1.5; }
 .cite { display: inline-block; font-size: 0.7rem; font-weight: 600; padding: 0 0.3rem; margin: 0 0.1rem;
-  border-radius: 4px; background: #e6f0ed; color: var(--accent); text-decoration: none; vertical-align: super; }
+  border-radius: 4px; background: var(--accent-soft); color: var(--accent); text-decoration: none; vertical-align: super; }
 .sources { list-style: none; padding: 0; margin: 0; font-size: 0.85rem; border-top: 1px solid var(--line); }
 .sources li { padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
 .sources a { color: var(--accent); overflow-wrap: anywhere; }
@@ -209,7 +230,7 @@ button.link { border: none; background: none; padding: 0.25rem 0; color: var(--a
 .bell-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; }
 .bell-panel ul { list-style: none; margin: 0; padding: 0; }
 .bell-panel li { display: flex; gap: 0.25rem; align-items: flex-start; border-top: 1px solid var(--line); }
-.bell-panel li.unread { background: #f3f8f6; }
+.bell-panel li.unread { background: #f0f8fe; }
 .bell-item { flex: 1; display: flex; flex-direction: column; gap: 0.2rem; text-align: left; border: none;
   background: none; padding: 0.5rem 0.25rem; font-size: 0.85rem; }
 .bell-panel li.unread .bell-item > span:first-child { font-weight: 600; }
@@ -218,9 +239,13 @@ button.link { border: none; background: none; padding: 0.25rem 0; color: var(--a
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes shimmer { to { background-position: -150% 0; } }
 @keyframes pulse { 50% { opacity: 0.45; } }
-/* The elephant lifts its trunk (tilts) once, then settles */
+/* The logo pops in once on the login page, then glows gently */
 @keyframes wave { 0% { opacity: 0; transform: scale(0.8) rotate(-8deg); }
   60% { opacity: 1; transform: scale(1.05) rotate(4deg); } 100% { transform: none; } }
+@keyframes glow { 50% { box-shadow: 0 0 0 10px rgba(85, 107, 218, 0.12), 0 0 36px rgba(56, 189, 248, 0.45); } }
+@keyframes drift { 0% { transform: none; } 50% { transform: translate(4%, -3%) rotate(3deg) scale(1.05); }
+  100% { transform: translate(-3%, 4%) rotate(-2deg); } }
+@keyframes glide { to { transform: translate(320px, 320px); } }
 
 /* People who turn motion off in their OS settings get no animations */
 @media (prefers-reduced-motion: reduce) {
