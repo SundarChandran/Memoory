@@ -8,7 +8,7 @@ The diagrams below split that picture into one view per question a reader usuall
 2. [Upload and extraction flow](#2-upload-and-extraction-flow): how a bill becomes a product
 3. [Ask flow (RAG)](#3-ask-flow-rag): how a question becomes an answer with citations
 4. [Notification workflow](#4-notification-workflow): how expiry alerts are created
-5. [MCP integration](#5-mcp-integration): how external AI clients use Memoory
+5. [MCP integration](#5-mcp-integration): how Claude Code / Claude Desktop use Memoory
 6. [Product lifecycle](#6-product-lifecycle): status and flags
 
 ---
@@ -18,58 +18,51 @@ The diagrams below split that picture into one view per question a reader usuall
 ```mermaid
 flowchart TB
     User([User])
+    AIClient(["Claude Code / Claude Desktop<br/>(MCP client)"])
 
-    subgraph P["1. Presentation: React + Vite"]
-        Pages["Sign-in · Profile · Active · Archive · Replaced"]
-        Interact["Search/Ask · Notifications · Upload & Chat"]
-        Review["Extraction Review Screen"]
+    subgraph P["1. Presentation: React + Vite (nginx in production)"]
+        Pages["Products: All · Active · Archive · Replaced"]
+        Interact["Ask · Search · Notifications · Upload · Connect AI"]
     end
 
     subgraph A["2. Application: FastAPI"]
-        Auth["Google OAuth"]
-        ProductsAPI["Products API"]
-        UploadAPI["Upload API"]
-        ChatAPI["Chat API"]
+        Auth["Google sign-in → JWT cookie"]
+        ProductsAPI["Products + covers API"]
+        UploadAPI["Upload + extraction"]
+        AskAPI["Ask (RAG)"]
+        MCP["MCP server /mcp<br/>(read-only tools, token auth)"]
     end
 
-    subgraph AI["3. AI Processing"]
-        Extractor["Extractor Agent"]
-        Advisor["Advisor Agent"]
+    subgraph AI["3. AI"]
         OCR["Tesseract OCR"]
-        Embed["BGE-small Embeddings"]
-        LLM["LLM Gateway<br/>Claude Haiku 5.5 → Ollama fallback"]
+        Embed["bge-small embeddings (local)"]
+        LLM["LLM gateway<br/>Claude Haiku → Ollama fallback"]
     end
 
     subgraph D["4. Data"]
-        PG[("PostgreSQL + pgvector<br/>users · products · documents<br/>chunks/embeddings · notifications")]
+        PG[("PostgreSQL + pgvector<br/>users · products · covers · documents<br/>chunks · notifications · api_tokens")]
         Store[("SeaweedFS (S3 API)<br/>original files")]
     end
 
     subgraph W["5. Automation"]
-        Worker["Background Worker<br/>YAML rules"]
-    end
-
-    subgraph I["6. Integration"]
-        MCP["MCP Server"]
-        Client["MCP Client<br/>e.g. Claude Desktop"]
+        Worker["Daily worker (CronJob)<br/>YAML rules"]
+        Backup["Nightly backup (CronJob)"]
     end
 
     User --> P
-    P <-->|HTTPS / REST| A
+    P <-->|HTTPS /api| A
+    AIClient -->|MCP over HTTPS + token| MCP
     UploadAPI --> Store
-    UploadAPI --> Extractor
-    ChatAPI --> Advisor
-    Extractor --> OCR
-    Extractor --> LLM
-    Advisor --> LLM
-    Extractor --> Embed
-    Advisor --> Embed
-    Extractor -->|A2A| Advisor
-    ProductsAPI --> PG
+    UploadAPI --> OCR
+    UploadAPI --> LLM
+    UploadAPI --> Embed
+    AskAPI --> Embed
+    AskAPI --> LLM
+    MCP --> AskAPI
+    A --> PG
     Embed --> PG
     Worker --> PG
-    Client -->|MCP protocol| MCP
-    MCP -->|business logic calls| A
+    Backup --> PG
 ```
 
 ---
@@ -81,42 +74,28 @@ The LLM suggests and the user confirms. Nothing is saved without confirmation.
 ```mermaid
 sequenceDiagram
     actor U as User
-    participant UI as React (Upload & Chat)
-    participant Up as Upload API
+    participant UI as React (Upload)
+    participant Up as Documents API
     participant S3 as SeaweedFS (S3)
-    participant Ex as Extractor Agent
-    participant OCR as Tesseract
-    participant LLM as LLM Gateway
-    participant Chat as Chat API
+    participant OCR as Tesseract / PDF text
+    participant LLM as LLM gateway (Claude → Ollama)
     participant Prod as Products API
-    participant Adv as Advisor Agent
     participant DB as Postgres + pgvector
 
-    U->>UI: Upload bill / warranty card
-    UI->>Up: POST file
-    Up->>S3: Store original file
-    Up->>Ex: Start extraction
-    Ex->>OCR: Image/PDF → text
-    OCR-->>Ex: Raw text
-    Ex->>LLM: Extract structured fields
-    LLM-->>Ex: Fields + missing list
-
-    loop Up to ~5 questions, only for missing fields
-        Ex->>Chat: Follow-up question
-        Chat->>UI: Ask the user
-        U->>UI: Answer (or skip)
-        UI->>Chat: User answer
-        Chat->>Ex: Additional detail
-    end
-
-    Ex->>UI: Show the extraction review screen
-    U->>UI: Edit / confirm
-    UI->>Prod: Confirmed product
-    Prod->>DB: Save product + document
-    Ex->>DB: Chunk + embed the document (BGE-small)
-    Ex->>Adv: A2A: confirmed product
-    Adv->>LLM: Estimate lifespan for the category
-    Adv->>Prod: Save lifespan_years (user can override)
+    U->>UI: Upload bill (+ warranty card)
+    UI->>Up: POST files
+    Up->>DB: Duplicate check (same file / same invoice)
+    Up->>S3: Store the original files
+    Up->>OCR: PDF text layer, or OCR for scans and photos
+    OCR-->>Up: Text
+    Up->>LLM: Forced tool call: save_bill_details
+    LLM-->>Up: Fields + questions for missing ones
+    Up->>Up: Pydantic validation (bad values dropped)
+    Up-->>UI: Review form, pre-filled, with the questions
+    U->>UI: Edit / answer / confirm
+    UI->>Prod: Save product + covers
+    Prod->>DB: Product, covers, documents linked
+    Prod->>DB: Chunk + embed the documents (bge-small) for Ask
 ```
 
 ---
@@ -126,24 +105,26 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     actor U as User
-    participant UI as React (Search/Ask)
-    participant Chat as Chat API
-    participant Adv as Advisor Agent
-    participant Emb as BGE-small
-    participant DB as pgvector
-    participant LLM as LLM Gateway
+    participant UI as React (Ask)
+    participant Ask as Ask API (rag.py)
+    participant Emb as bge-small (local)
+    participant DB as Postgres + pgvector
+    participant LLM as LLM gateway (Claude → Ollama)
 
     U->>UI: "Is my washing machine motor covered?"
-    UI->>Chat: Question
-    Chat->>Adv: Question + user id
-    Adv->>Emb: Embed the question
-    Emb-->>Adv: Query vector
-    Adv->>DB: Vector similarity search (this user's chunks only)
-    DB-->>Adv: Top matching chunks
-    Adv->>LLM: Question + retrieved context
-    LLM-->>Adv: Answer grounded in the context
-    Adv-->>Chat: Answer + citations
-    Chat-->>UI: Show answer with links to the source documents
+    UI->>Ask: Question
+    Ask->>Emb: Embed the question
+    Emb-->>Ask: Query vector
+    par Hybrid search (this user's documents only)
+        Ask->>DB: Vector similarity
+    and
+        Ask->>DB: Full-text search
+    end
+    DB-->>Ask: Two ranked lists
+    Ask->>Ask: Merge with reciprocal rank fusion (k=60), add matching products' saved details
+    Ask->>LLM: Forced tool call: give_answer from numbered sources S1, S2…
+    LLM-->>Ask: Answer citing [S1], [S2]
+    Ask-->>UI: Answer + only the sources it cited
 ```
 
 ---
@@ -178,15 +159,18 @@ Example rule:
 
 ```mermaid
 flowchart LR
-    Client["MCP Client<br/>(Claude Desktop)"] -->|MCP protocol| MCP["MCP Server"]
+    Client["MCP client<br/>(Claude Code / Desktop)"] -->|"POST /api/mcp<br/>Bearer mem_…"| Auth["Token check<br/>(401 if invalid)"]
+    Auth --> MCP["MCP server<br/>(in the backend)"]
     MCP --> T1["search_products"]
-    MCP --> T2["list_expiring"]
-    MCP --> T3["update_product_field"]
-    T1 & T2 & T3 -->|REST calls with the user's token| API["FastAPI<br/>(auth + validation)"]
-    API --> DB[("Postgres")]
+    MCP --> T2["get_product"]
+    MCP --> T3["upcoming_expiries"]
+    MCP --> T4["list_reminders"]
+    MCP --> T5["ask_my_bills"]
+    T1 & T2 & T3 & T4 -->|"filtered by the token's user"| DB[("Postgres")]
+    T5 --> RAG["Same RAG as Ask"] --> DB
 ```
 
-The MCP server never touches the database directly. Every call goes through FastAPI, so auth and validation stay in one place.
+The MCP server runs inside the backend, so it uses the same database code, RAG and validation as the app. Every tool is read-only: an AI assistant can be steered by text in a web page or a document (prompt injection), so the worst case is reading your own data. Tokens are created in the app (Connect AI); only their SHA-256 hash is stored.
 
 ---
 
