@@ -269,3 +269,33 @@ export function markAllNotificationsRead() {
 export function dismissNotification(id) {
   return apiFetch(`/notifications/${id}/dismiss`, { method: "POST" });
 }
+
+/**
+ * The user's personal access tokens for AI assistants (the tokens themselves are never returned).
+ *
+ * @returns {Promise<{id: string, name: string, prefix: string, created_at: string,
+ *   last_used_at: string|null}[]>}
+ */
+export function listTokens() {
+  return apiFetch("/tokens");
+}
+
+/**
+ * Creates a token. The response is the only time the token itself is shown.
+ *
+ * @param {string} name A label, e.g. "Claude Desktop".
+ * @returns {Promise<{id: string, name: string, prefix: string, token: string}>}
+ */
+export function createToken(name) {
+  return apiFetch("/tokens", { method: "POST", json: { name } });
+}
+
+/** @param {string} id Revokes a token: the AI assistant using it loses access at once. */
+export function revokeToken(id) {
+  return apiFetch(`/tokens/${id}`, { method: "DELETE" });
+}
+
+/** Full URL of the MCP endpoint, e.g. https://memoory.duckdns.org/api/mcp. */
+export function mcpUrl() {
+  return new URL(`${API_URL}/mcp`, window.location.origin).href;
+}

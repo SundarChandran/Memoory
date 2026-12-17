@@ -453,3 +453,34 @@ describe("Themed products page", () => {
     expect(await screen.findByText("Nothing ends this month.")).toBeInTheDocument();
   });
 });
+
+describe("Connect AI", () => {
+  beforeEach(() => vi.unstubAllGlobals());
+
+  it("creates a token, shows it once with the setup, and revokes it", async () => {
+    const token = { id: "t1", name: "Claude Code", prefix: "mem_Ab12Cd", created_at: "2026-12-17T10:00:00Z",
+      last_used_at: null };
+    const fetchMock = mockBackend({
+      "GET /auth/me": [200, USER],
+      "GET /products": [200, []],
+      "GET /tokens": [200, [token]],   // the fake list already has it
+      "POST /tokens": [201, { ...token, token: "mem_Ab12CdSECRET" }],
+      "DELETE /tokens/t1": [204, null],
+    });
+    render(<App />);
+    await userEvent.click(await screen.findByRole("button", { name: "Connect AI" }));
+    const name = await screen.findByLabelText("Name it after the app you'll use");
+    await userEvent.clear(name);
+    await userEvent.type(name, "Claude Code");
+    await userEvent.click(screen.getByRole("button", { name: "Create token" }));
+
+    expect(await waitForBody(fetchMock, "/tokens")).toEqual({ name: "Claude Code" });
+    expect(await screen.findByText("mem_Ab12CdSECRET")).toBeInTheDocument();
+    // The Claude Code command has the server address and the token filled in.
+    expect(screen.getByText(/claude mcp add --transport http memoory .*\/mcp/)).toHaveTextContent(
+      'Authorization: Bearer mem_Ab12CdSECRET');
+
+    await userEvent.click(screen.getByRole("button", { name: "Revoke" }));
+    expect(fetchMock.mock.calls.some(([url, o]) => url.endsWith("/tokens/t1") && o?.method === "DELETE")).toBe(true);
+  });
+});

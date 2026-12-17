@@ -238,3 +238,23 @@ class NotificationOut(BaseModel):
     product_id: uuid.UUID
     product_name: str
     cover_id: uuid.UUID | None
+
+
+class TokenIn(BaseModel):
+    """A new personal access token: just a label so the user can tell them apart."""
+    name: str = Field(min_length=1, max_length=80)
+
+
+class TokenOut(BaseModel):
+    """A token in the list. The token itself is never shown again after creation."""
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    name: str
+    prefix: str                  # first characters, e.g. "mem_AbCd12"
+    created_at: datetime
+    last_used_at: datetime | None
+
+
+class TokenCreated(TokenOut):
+    """Response to creating a token: the only time `token` is returned."""
+    token: str

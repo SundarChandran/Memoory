@@ -55,7 +55,7 @@ Why not the full OAuth redirect flow: we only need identity, not access to Googl
 - Every LLM value is validated with the same Pydantic rules as user input. A bad value is dropped, not saved, and becomes a question.
 - The backend decides *which* fields are missing; the LLM only writes the question text (with a default if its text is unusable).
 - Cover rule: Indian products have a warranty, a guarantee, or both. Cover counts as missing only when **both** are empty, so a guarantee-only bill gets no warranty question. 0 years is a valid answer ("no cover").
-- Questions appear on the review form for now. The chat-style fill-in (section 5, step 4) comes with the Extractor agent and MCP tools.
+- Questions appear on the review form for now. The chat-style fill-in (section 5, step 4) comes with the Extractor agent.
 - Nothing becomes a product until the user presses Save (`POST /documents/{id}/confirm`). A failed read still lets the user fill the form by hand.
 - The bill text is never logged.
 - Documents found later: `POST /products/{id}/documents` links the files at once; values the product doesn't have yet come back as suggestions, applied only when the user presses Apply. Existing values are never overwritten.
@@ -161,9 +161,21 @@ The backend talks plain **S3 API through boto3**, so the storage provider can ch
 - **Advisor agent**: lifespan estimates, danger flags, and answers to coverage questions.
 
 ## 7. MCP server tools
-- `search_products`: search the stored products and documents
-- `list_expiring`: products expiring within N days
-- `update_product_field`: set a confirmed field value
+Built in PR #24 (2026-12-17). Read-only, five tools:
+- `search_products`: find products by name, brand, model or store, with their covers
+- `get_product`: one product with all its covers
+- `upcoming_expiries`: covers ending in the next N days (was `list_expiring`)
+- `list_reminders`: unread reminders from the bell
+- `ask_my_bills`: RAG answer from the user's documents, with sources
+
+### Note: MCP server (2026-12-17)
+- **Where:** inside the backend, at `/mcp` (`/api/mcp` behind nginx), using the official MCP Python SDK (v2) over streamable HTTP. Same code, database and RAG as the app; no extra service to deploy.
+- **Stateless, JSON responses:** each request stands alone, so it works behind nginx and with more than one backend pod. No server-side MCP sessions to lose on a restart.
+- **Auth: personal access tokens**, created in the app ("Connect AI"). `mem_` + 32 random bytes; only the SHA-256 hash is stored (a fast hash is fine for random tokens, unlike passwords). Shown once, revocable, last-used time shown, max 10 per user. A token check in front of the MCP app answers 401 before any MCP code runs, and puts the user id in the request; every query filters by it.
+- **Read-only on purpose** (the plan had `update_product_field`): an AI assistant can be steered by text in a web page or even a bill (prompt injection). Read-only tools mean the worst case is reading your own data. Writes can come later behind a confirmation step.
+- **Why not OAuth yet:** OAuth is what claude.ai's remote connectors expect, but it needs an authorization server (login page, client registration, token refresh). Tokens work today with Claude Code (`--header`) and Claude Desktop (through `mcp-remote`), and are easy to explain. OAuth is the next step if the app gets other users.
+- DNS-rebinding protection is off: it protects unauthenticated servers on localhost; a rebinding web page can't send our token.
+- **Tests** use the official MCP client against the real app in-process: list tools, call each one, a user never sees another user's products, revoked tokens get 401.
 
 ## 8. Workflow worker and notifications
 - The worker (`python -m app.worker`, its own Compose service) runs once at start, then daily at 08:00 IST. Each run:

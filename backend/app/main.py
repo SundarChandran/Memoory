@@ -5,10 +5,12 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.routing import Route
 
-from app.api import ask, auth, documents, health, notifications, products
+from app.api import ask, auth, documents, health, notifications, products, tokens
 from app.config import settings
 from app.embeddings import warm_up
+from app.mcp_server import mcp_asgi, mcp_running
 from app.storage import ensure_bucket, get_s3
 
 log = logging.getLogger("memoory")
@@ -28,7 +30,8 @@ async def lifespan(_: FastAPI):
         log.warning("Storage not ready at startup: %s", exc)
     if settings.embedding_warmup:
         threading.Thread(target=warm_up, name="embedding-warmup", daemon=True).start()
-    yield
+    async with mcp_running():   # the MCP server's request handling (app/mcp_server.py)
+        yield
 
 
 app = FastAPI(
@@ -51,3 +54,7 @@ app.include_router(documents.router)
 app.include_router(documents.product_router)
 app.include_router(ask.router)
 app.include_router(notifications.router)
+app.include_router(tokens.router)
+# MCP for AI assistants: a plain ASGI route (not a FastAPI endpoint), all methods.
+# Behind nginx it's /api/mcp. Requests need a personal access token (/tokens).
+app.router.routes.append(Route("/mcp", endpoint=mcp_asgi))
