@@ -219,3 +219,37 @@ def test_ask_my_bills_uses_the_owners_documents(make_user):
     assert answer["sources"] == [{"id": "S1", "product_name": "LG washer", "filename": "bill.pdf"}]
     assert str(ask.call_args.args[1]) == uid           # searched this user's documents only
 
+
+
+def add_cover(product: Product, kind: CoverKind, **fields) -> None:
+    """Add a cover (e.g. insurance with a provider) to a saved product."""
+    with SessionLocal() as db:
+        db.add(Cover(user_id=product.user_id, product_id=product.id, kind=kind,
+                     end_date=date(2026, 12, 24), **fields))
+        db.commit()
+
+
+def test_search_matches_each_word_in_the_product_or_its_covers(make_user):
+    client = make_user()
+    uid = user_id_of(client)
+    swift = add_product(uid, "Swift VXi")   # nothing about insurance in the product itself
+    add_cover(swift, CoverKind.insurance, name="Comprehensive car insurance", provider="ICICI Lombard",
+              policy_number="POL-3001")
+    magnite = add_product(uid, "Nissan Magnite XL - Digit Private Car Policy")
+    add_cover(magnite, CoverKind.insurance, provider="Go Digit")
+    add_product(uid, "LG Washing Machine", store="Croma", ends_in=100)
+    token = new_token(client)
+
+    def names(query):
+        _, found = tool(token, "search_products", {"query": query, "status": "all"})
+        return sorted(p["name"] for p in found)
+
+    both_cars = sorted(["Swift VXi", "Nissan Magnite XL - Digit Private Car Policy"])
+    assert names("car insurance") == both_cars          # words can match different fields
+    assert names("Insurance") == both_cars              # the cover type
+    assert names("icici") == ["Swift VXi"]              # the provider
+    assert names("pol-3001") == ["Swift VXi"]           # the policy number
+    assert names("swift insurance") == ["Swift VXi"]    # every word must match
+    assert names("washing croma") == ["LG Washing Machine"]
+    assert names("warranty") == ["LG Washing Machine"]
+    assert names("100%") == []                          # % is searched literally, not a wildcard

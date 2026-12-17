@@ -131,3 +131,15 @@ describe("matchesSearch", () => {
     expect(matchesSearch({ name: "Fan", brand: null }, "havells")).toBe(false);
   });
 });
+
+describe("matchesSearch with covers", () => {
+  const swift = { name: "Swift VXi", brand: "Maruti", covers: [
+    { kind: "insurance", name: "Comprehensive car insurance", provider: "ICICI Lombard", policy_number: "POL-3001" }] };
+
+  it("matches each word anywhere in the product or its covers", () => {
+    expect(matchesSearch(swift, "car insurance")).toBe(true);
+    expect(matchesSearch(swift, "icici")).toBe(true);
+    expect(matchesSearch(swift, "maruti  insurance")).toBe(true);   // extra spaces are fine
+    expect(matchesSearch(swift, "swift amc")).toBe(false);          // every word must match
+  });
+});

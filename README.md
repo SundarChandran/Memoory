@@ -56,7 +56,7 @@ Memoory is also an MCP server, so an AI assistant can look up your purchases, co
    - **Claude Desktop:** add the `mcpServers` JSON from the panel to `claude_desktop_config.json` (it uses `npx mcp-remote` to reach the server; needs Node.js), then restart Claude Desktop.
 3. Ask, e.g. *"What warranties end in the next 60 days?"* or *"Is my washing machine motor covered?"*
 
-Tools: `search_products`, `get_product`, `upcoming_expiries`, `list_reminders`, `ask_my_bills`. Revoke a token in the same panel and that app loses access at once. Locally the server is `http://localhost:8000/mcp`. To try it without an AI app: `npx @modelcontextprotocol/inspector`, transport "Streamable HTTP", that URL, and an `Authorization: Bearer mem_...` header.
+Tools: `search_products` (every word must appear in the product or its covers, so "car insurance" works), `get_product`, `upcoming_expiries`, `list_reminders`, `ask_my_bills`. Revoke a token in the same panel and that app loses access at once. Locally the server is `http://localhost:8000/mcp`. To try it without an AI app: `npx @modelcontextprotocol/inspector`, transport "Streamable HTTP", that URL, and an `Authorization: Bearer mem_...` header.
 
 ### API so far
 
