@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Memoory build guide</title>
+<meta name="claude:search" content="A learning guide to how the Memoory app was built, from the first pull request to a live Kubernetes deployment. It explains every tool in the stack, what each pull request added, how the main features work inside, every step of the Oracle Cloud setup, the problems hit and their fixes, and a command cheat sheet. A long technical handbook with a green architecture diagram, a PR timeline and copyable code blocks.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700&family=Inter:wght@400;600&family=JetBrains+Mono:wght@400&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b141b);--ink:light-dark(#0f2a3d,#e3eef6);--mute:light-dark(#557085,#a3b8c7);--g:light-dark(#0a6fae,#0b4a73);--gi:#fff;--pale:light-dark(#e0f2fe,#0f2433);--line:light-dark(#cfe3f0,#1e3a4f);--acc:light-dark(#c2410c,#ff9b6a);--brand:light-dark(#556bda,#9aa8ff);--code:light-dark(#f2f8fc,#0d1c27)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Outfit,Inter,sans-serif;line-height:1.1;margin:0 0 .5em}
+h2{font-size:clamp(28px,4vw,40px)}h3{font-size:21px;margin-top:1.4em}
+p{margin:0 0 1em;max-width:72ch}
+a{color:inherit}
+.band{padding-block:clamp(32px,5vw,64px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+pre,.scroll{overflow-x:auto}.scroll a{flex:none}code{overflow-wrap:anywhere;font:14px/1.5 "JetBrains Mono",ui-monospace,monospace}
+html{scroll-padding-top:72px;scroll-behavior:smooth}
+pre{background:var(--code);border:1px solid var(--line);border-radius:10px;padding:44px 16px 14px;margin:0 0 1em;position:relative}
+pre code{overflow-wrap:normal;white-space:pre}
+:not(pre)>code{background:var(--pale);padding:1px 5px;border-radius:5px;font-size:.88em}
+table{border-collapse:collapse;width:100%;font-size:15px}th,td{text-align:left;vertical-align:top;padding:9px 10px;border-bottom:1px solid var(--line)}th{font-weight:600;color:var(--mute)}
+.copy{position:absolute;top:8px;right:8px;font:600 13px Inter,sans-serif;padding:6px 10px;min-height:32px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.copy:focus-visible,a:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;grid-template-columns:minmax(0,1fr);padding-block:10px;border-bottom:1px solid var(--line)}.stack td{overflow-wrap:anywhere}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:600;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+.hero{background:linear-gradient(135deg,#0a6fae,#556bda);color:#fff}
+.brandrow{display:flex;align-items:center;gap:12px;margin-bottom:14px;font:700 24px Outfit,sans-serif}
+.hero p{color:#e0f2fe}
+.hero h1{font-size:clamp(34px,5.2vw,52px);color:#fff;max-width:20ch}
+.hgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:clamp(24px,4vw,56px);align-items:center}
+@media(max-width:900px){.hgrid{grid-template-columns:minmax(0,1fr)}}
+.figs{display:flex;flex-wrap:wrap;gap:18px 34px;margin-top:22px}
+.figs b{display:block;font:700 34px/1 Outfit,sans-serif;color:#fff}
+.figs span{font-size:14px;color:#cfe8f7}
+.live{display:inline-block;margin-top:6px;background:#fff;color:#085a8e;font-weight:600;padding:10px 16px;border-radius:999px;text-decoration:none}
+.arch{margin:0;background:light-dark(#fff,#0d1a24);color:var(--ink);border-radius:16px;padding:18px;box-shadow:0 18px 40px rgba(0,0,0,.25)}
+.arch h3{margin:0 0 12px;font-size:16px;color:var(--mute)}
+.lane{display:flex;align-items:stretch;gap:8px;flex-wrap:wrap}
+.node{flex:1 1 120px;border:2px solid var(--line);border-radius:10px;padding:8px 10px;font-size:13px;line-height:1.35;background:var(--bg)}
+.node b{display:block;font:600 14px Outfit,sans-serif}
+.node.k{border-color:var(--g);background:var(--pale)}
+.node.a{border-color:var(--acc)}
+.arrow{align-self:center;color:var(--mute);font-weight:700}
+.tier{margin:10px 0 4px;font-size:12px;color:var(--mute);font-weight:600}
+.cluster{border:2px dashed var(--g);border-radius:12px;padding:10px;margin-top:10px}
+</style>
+<header class="band hero">
+ <div class="wrap hgrid">
+  <div>
+   <div class="brandrow"><svg viewBox="0 0 64 64" width="44" height="44" aria-hidden="true"><defs><clipPath id="gl"><rect width="31" height="64"/></clipPath><g id="gh" fill="#556bda"><circle cx="26" cy="20" r="7"/><circle cx="19.5" cy="26" r="6.5"/><circle cx="17.5" cy="34" r="6.5"/><circle cx="20" cy="41.5" r="6"/><circle cx="26.5" cy="45" r="6"/><rect x="22" y="18" width="12" height="30"/></g></defs><rect width="64" height="64" rx="16" fill="#f6faeb"/><g transform="translate(32 33) scale(0.8) translate(-32 -33)"><use href="#gh" clip-path="url(#gl)"/><g transform="translate(64 0) scale(-1 1)"><use href="#gh" clip-path="url(#gl)"/></g><path d="M31 27c-3 0-5 1-7 3M15 33c3 0 5 1 6 3M31 39c-3 0-5 1-6 4M33 27c3 0 5 1 7 3M49 33c-3 0-5 1-6 3M33 39c3 0 5 1 6 4" fill="none" stroke="#f6faeb" stroke-width="2.4" stroke-linecap="round"/></g></svg><span>Memoory</span></div>
+   <h1>Memoory, from first commit to a live Kubernetes app</h1>
+   <p>Twenty-seven pull requests in six days turned an idea, "your purchases, always remembered", into a working product: bills read by OCR and Claude, questions answered from your own documents, daily reminders, an automatic deploy to a free ARM server, a fallback model when Claude is down, and an MCP server so Claude itself can look up your purchases.</p>
+   <p>This guide is the whole journey in one place: every tool, why it was picked, how it is used in the code, every setup click, and every mistake and its fix. Read it top to bottom once, then use it as a reference.</p>
+   <a class="live" href="https://memoory.duckdns.org">memoory.duckdns.org</a>
+   <div class="figs">
+    <div><b>26</b><span>pull requests merged (+1 on hold)</span></div>
+    <div><b>173</b><span>tests (136 backend, 37 frontend)</span></div>
+    <div><b>6</b><span>CI jobs on every PR</span></div>
+    <div><b>₹0</b><span>monthly hosting</span></div>
+   </div>
+  </div>
+  <figure class="arch" aria-label="Architecture diagram">
+   <h3>How a request flows today</h3>
+   <div class="lane">
+    <div class="node a"><b>Browser</b>React app, Google sign-in</div>
+    <div class="arrow">→</div>
+    <div class="node"><b>DuckDNS + Oracle</b>memoory.duckdns.org → 130.210.117.132, ports 80/443</div>
+   </div>
+   <div class="cluster">
+    <div class="tier">k3s cluster on one ARM VM (4 OCPU, 24 GB), namespace memoory</div>
+    <div class="lane">
+     <div class="node k"><b>Traefik</b>Ingress, HTTPS from cert-manager + Let's Encrypt</div>
+     <div class="arrow">→</div>
+     <div class="node k"><b>frontend</b>nginx: static React, proxies /api</div>
+     <div class="arrow">→</div>
+     <div class="node k"><b>backend</b>FastAPI: auth, products, upload, Ask, MCP at /api/mcp</div>
+    </div>
+    <div class="lane" style="margin-top:8px">
+     <div class="node k"><b>postgres</b>pgvector: data, chunks, embeddings</div>
+     <div class="node k"><b>storage</b>SeaweedFS: bill files (S3 API)</div>
+     <div class="node k"><b>ollama</b>qwen2.5:3b, fallback LLM on the CPU</div>
+     <div class="node"><b>CronJobs</b>worker 08:00, backup 02:30 IST</div>
+    </div>
+   </div>
+   <div class="lane" style="margin-top:10px">
+    <div class="node"><b>Claude Haiku</b>bill extraction, answers (Ollama if it fails)</div>
+    <div class="node a"><b>Claude Desktop / Code</b>MCP client with a personal token</div>
+    <div class="node"><b>GitHub Actions</b>CI → ghcr.io images → SSH deploy</div>
+   </div>
+  </figure>
+ </div>
+</header>
+
+<style>
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.nav .scroll{display:flex;gap:6px;padding:10px max(5vw,16px);max-width:1240px;margin:0 auto}
+.nav a{text-decoration:none;font-size:14px;font-weight:600;padding:8px 12px;border-radius:999px;background:var(--pale);white-space:nowrap}
+@media(max-width:900px){.nav{position:static}}
+</style>
+<nav class="nav" aria-label="Sections"><div class="scroll">
+ <a href="#stack">The stack</a><a href="#timeline">PR timeline</a><a href="#inside">How it works</a><a href="#live">Going live</a><a href="#problems">Problems and fixes</a><a href="#commands">Commands</a><a href="#explain">Explain it</a><a href="#next">What's next</a>
+</div></nav>
+
+<style>
+.intro{color:var(--mute);font-size:17px}
+</style>
+<section class="band" id="stack"><div class="wrap">
+ <h2>The stack: each tool earns its place</h2>
+ <p class="intro">Every tool below was a decision, recorded in <code>docs/decisions.md</code>. The test for each was: free, explainable, and good enough for a real product.</p>
+ <table class="stack">
+  <thead><tr><th>Tool</th><th>What it is</th><th>Why this one</th><th>Where it lives</th></tr></thead>
+  <tbody>
+   <tr><td><b>React 19 + Vite</b></td><td>UI library + fast dev server and bundler</td><td>Industry standard; plain CSS (sky-blue theme, phone layout), Bricolage Grotesque headings bundled with the app; no router (one screen with tabs)</td><td><code>frontend/src/</code>, all calls via <code>api.js</code> with <code>credentials: "include"</code></td></tr>
+   <tr><td><b>FastAPI</b></td><td>Python web framework with type-checked request bodies</td><td>Python is where OCR, embeddings and LLM SDKs live; auto docs at <code>/docs</code></td><td><code>backend/app/main.py</code>, routes in <code>app/api/</code></td></tr>
+   <tr><td><b>SQLAlchemy 2 + Alembic</b></td><td>ORM + versioned schema migrations</td><td>Every schema change is a reviewed, reversible file; CI runs upgrade, check and downgrade</td><td><code>app/models.py</code>, <code>alembic/versions/0001…0007</code></td></tr>
+   <tr><td><b>Postgres 16 + pgvector</b></td><td>Database with a vector column type</td><td>One database for products, full-text search and embeddings, instead of a separate vector DB</td><td>Compose service <code>db</code>; k8s StatefulSet <code>postgres</code></td></tr>
+   <tr><td><b>SeaweedFS</b></td><td>S3-compatible file storage</td><td>MinIO pulled its free images in 2026; <code>weed mini</code> is one container. Code speaks plain S3 (boto3), so any S3 store works by config</td><td><code>app/storage.py</code>; StatefulSet <code>storage</code></td></tr>
+   <tr><td><b>Tesseract + pypdfium2</b></td><td>OCR engine + PDF text reader</td><td>Free, offline. A PDF's text layer is read directly; only scans and photos need OCR</td><td><code>app/ocr.py</code>; installed in <code>backend/Dockerfile</code></td></tr>
+   <tr><td><b>Claude Haiku</b> (<code>claude-haiku-5-5</code>)</td><td>LLM for reading bills and answering</td><td>Fast and cheap; forced tool calls give guaranteed JSON</td><td><code>app/llm.py</code></td></tr>
+   <tr><td><b>Ollama</b> (<code>qwen2.5:3b</code>)</td><td>Runs a small open LLM on our own server</td><td>Free fallback when Claude fails; no data leaves the VM. JSON schema in <code>format</code> = constrained output</td><td><code>app/llm.py</code> (<code>call_ollama</code>), <code>deploy/k8s/ollama.yaml</code></td></tr>
+   <tr><td><b>MCP Python SDK</b> (<code>mcp</code> 2.3)</td><td>Model Context Protocol: tools an AI assistant can call</td><td>Official SDK; streamable HTTP; lets Claude Code/Desktop read your purchases</td><td><code>app/mcp_server.py</code>, <code>app/tokens.py</code>, <code>app/token_auth.py</code></td></tr>
+   <tr><td><b>fastembed + bge-small-en-v1.5</b></td><td>Local embedding model (384 numbers per text), ONNX on CPU</td><td>Free, private, ~67 MB, no PyTorch; baked into the image so it works offline</td><td><code>app/embeddings.py</code>, <code>/opt/models</code></td></tr>
+   <tr><td><b>Google Sign-In</b></td><td>ID token proving who the user is</td><td>Identity only, so no client secret or redirect URIs; backend issues its own httpOnly JWT cookie</td><td><code>app/auth.py</code>, <code>LoginPage.jsx</code></td></tr>
+   <tr><td><b>YAML rules + worker</b></td><td>Tiny rules language for reminders, run daily</td><td>Rules are data, not code: readable, validated, can't execute anything</td><td><code>backend/rules/notifications.yaml</code>, <code>app/rules.py</code>, <code>app/worker.py</code></td></tr>
+   <tr><td><b>Docker + Compose</b></td><td>Containers + local multi-service runner</td><td>Same images locally, in CI and in production</td><td><code>docker-compose.yml</code>, two Dockerfiles</td></tr>
+   <tr><td><b>nginx (unprivileged)</b></td><td>Web server for the built React app</td><td>Serves static files and proxies <code>/api</code>: one origin, so no CORS for the cookie</td><td><code>frontend/nginx/</code></td></tr>
+   <tr><td><b>GitHub Actions</b></td><td>CI/CD on GitHub's free runners</td><td>Public repo = free; three workflows: CI, Publish, Deploy</td><td><code>.github/workflows/</code></td></tr>
+   <tr><td><b>ghcr.io</b></td><td>GitHub's container registry</td><td>Free for public images; pushes with the built-in token, no extra secret</td><td><code>ghcr.io/sundarchandran/memoory-*</code></td></tr>
+   <tr><td><b>Oracle Cloud Always Free</b></td><td>Free ARM VM: 4 OCPU, 24 GB RAM</td><td>The only free tier big enough for the whole stack plus the embedding model</td><td>Mumbai region, VM <code>memoory</code></td></tr>
+   <tr><td><b>k3s</b></td><td>Kubernetes in one small binary</td><td>Real Kubernetes objects on one VM; Traefik and local storage built in</td><td><code>deploy/scripts/setup-vm.sh</code></td></tr>
+   <tr><td><b>Kustomize</b></td><td>Combines plain YAML files, built into kubectl</td><td>No templating language to learn (vs Helm); one <code>kustomization.yaml</code></td><td><code>deploy/k8s/</code></td></tr>
+   <tr><td><b>cert-manager + Let's Encrypt</b></td><td>Automatic free HTTPS certificates</td><td>Issues and renews certificates by itself</td><td><code>deploy/cluster/cluster-issuers.yaml</code>, <code>ingress.yaml</code></td></tr>
+   <tr><td><b>DuckDNS</b></td><td>Free subdomain pointing at an IP</td><td>No domain purchase needed for a portfolio app</td><td><code>memoory.duckdns.org</code></td></tr>
+  </tbody>
+ </table>
+</div></section>
+
+<style>
+.tl{list-style:none;margin:0;padding:0;border-left:3px solid var(--g);margin-left:10px}
+.tl li{position:relative;padding:0 0 26px 26px}
+.tl li::before{content:"";position:absolute;left:-10px;top:5px;width:17px;height:17px;border-radius:50%;background:var(--bg);border:3px solid var(--g)}
+.tl .n{font:700 15px Outfit,sans-serif;color:var(--g)}
+:root[data-theme=dark] .tl .n{color:#7cc8f0}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .tl .n{color:#7cc8f0}}
+.tl h3{margin:2px 0 6px;font-size:19px}
+.tl p{margin:0 0 6px}
+.tl .learn{font-size:15px;color:var(--mute)}
+.tl li.phase{font:700 14px Outfit,sans-serif;color:var(--acc);padding-bottom:14px}
+.tl li.phase::before{background:var(--acc);border-color:var(--acc)}
+.alt{background:var(--pale)}
+</style>
+<section class="band alt" id="timeline"><div class="wrap">
+ <h2>The timeline: twenty-seven PRs, one decision at a time</h2>
+ <p class="intro">Every change went through a branch and a pull request you reviewed and merged. Nothing was pushed to <code>main</code> directly.</p>
+ <ol class="tl">
+  <li class="phase">Foundations</li>
+  <li><span class="n">#1</span><h3>Monorepo skeleton + architecture decisions</h3><p>Folders (<code>backend/</code>, <code>frontend/</code>, <code>deploy/</code>, <code>docs/</code>), README, <code>.gitignore</code> for secrets, and <code>docs/decisions.md</code>: the locked architecture.</p><p class="learn">Learn: write decisions down before code; they become the design notes you explain in interviews.</p></li>
+  <li><span class="n">#2</span><h3>Architecture diagrams</h3><p>An Excalidraw system diagram and six Mermaid views: overview, upload, Ask (RAG), notifications, MCP, product lifecycle.</p><p class="learn">Learn: diagrams-as-code (Mermaid) live in Git and are reviewed like code.</p></li>
+  <li><span class="n">#3</span><h3>Local dev: Docker Compose + FastAPI + schema</h3><p>Postgres + pgvector, storage and backend in Compose; <code>/health</code> and <code>/health/ready</code>; SQLAlchemy models and the first Alembic migration (users, products, documents, chunks, notifications); pytest.</p><p class="learn">Learn: liveness (<code>/health</code>, "process up") vs readiness (<code>/health/ready</code>, "database and storage answer").</p></li>
+  <li><span class="n">#4</span><h3>MinIO → SeaweedFS</h3><p>MinIO removed its free Docker images, so <code>compose up</code> broke. Swapped in SeaweedFS and moved the backend to boto3, so any S3-compatible store works with config only. Tests fake S3 with moto.</p><p class="learn">Learn: code against a standard API (S3), not a vendor; the vendor then becomes a config value.</p></li>
+  <li><span class="n">#5</span><h3>Google login + Products API</h3><p><code>POST /auth/google</code> verifies the Google ID token, upserts the user by Google <code>sub</code>, sets an httpOnly <code>SameSite=Lax</code> JWT cookie. Products CRUD, all scoped to the user (another user's product returns 404). Rules for end dates and status in <code>app/products.py</code>. 22 tests.</p><p class="learn">Learn: 404 instead of 403 for other users' data, so ids can't be probed.</p></li>
+  <li><span class="n">#6</span><h3>React frontend</h3><p>Sign in with Google, header, Active/Archive/Replaced tabs, product cards, Add product, Mark replaced. Vitest + Testing Library with <code>fetch</code> and Google mocked.</p><p class="learn">Learn: JavaScript never sees the session token; the browser sends the cookie.</p></li>
+  <li class="phase">The AI features</li>
+  <li><span class="n">#7</span><h3>Bill upload: OCR + LLM extraction</h3><p>File type checked by magic bytes, stored in S3, text from the PDF layer or Tesseract, then Claude fills a forced tool call <code>save_bill_details</code>. Every value is validated with Pydantic; a bad value becomes a question. Warranty <b>or</b> guarantee is enough (common in India).</p><p class="learn">Learn: the LLM suggests, the backend validates, the user confirms. Bill text is wrapped as data to resist prompt injection.</p></li>
+  <li><span class="n">#8</span><h3>Multiple documents + duplicate check</h3><p>1–5 files per product (bill + guarantee slip); add documents later and get suggestions. Same purchase date + same item: same invoice number is blocked as a duplicate, otherwise a 409 asks "Save anyway?".</p><p class="learn">Learn: one invoice can list several products, so invoice number alone isn't a duplicate.</p></li>
+  <li><span class="n">#9</span><h3>Ask: RAG with citations</h3><p>Chunks + local embeddings in pgvector; hybrid search (vector + full-text) merged with Reciprocal Rank Fusion; Claude answers through a <code>give_answer</code> tool with source ids; citations to unsent sources are removed.</p><p class="learn">Learn: hybrid search catches both meaning ("motor covered?") and exact tokens (invoice numbers).</p></li>
+  <li><span class="n">#10</span><h3>Sample data + green guarantee tick</h3><p><code>python -m app.seed &lt;email&gt;</code> adds the iPhone, Acer laptop, boAt, Boult, cooler, Hitachi AC, Godrej fridge, Preethi stove (invoice prefix <code>SEED-</code>, <code>--remove</code> to undo). A tick marks running guarantees.</p></li>
+  <li><span class="n">#11</span><h3>Covers table (+ per-user vector search fix)</h3><p>One product, many covers: warranty, guarantee, extended warranty, part, insurance, AMC. Car insurance with exact policy dates. Migration 0004 moved old columns into <code>covers</code>. Dropped the HNSW index (0005) after finding it could miss a user's own chunks.</p><p class="learn">Learn: a data model change is a migration with data, tested both directions.</p></li>
+  <li><span class="n">#12</span><h3>One key date on the card + All tab</h3><p>"Guarantee until", "Expires on", "Expired on" or "Replaced on"; covers folded in <code>&lt;details&gt;</code>; an All tab with no filter.</p></li>
+  <li><span class="n">#13</span><h3>Notifications: daily worker + YAML rules + bell</h3><p>Rules file, strict Pydantic schema, daily worker at 08:00 IST, dedupe key with <code>ON CONFLICT DO NOTHING … RETURNING</code>, bell with read/dismiss.</p><p class="learn">Learn: idempotent jobs; running twice must not notify twice.</p></li>
+  <li><span class="n">#14</span><h3>Worker reuses the backend image</h3><p>Compose built the ~1 GB image twice in parallel, which crashed Docker Desktop's build cache. Now built once and reused.</p></li>
+  <li class="phase">Shipping</li>
+  <li><span class="n">#15</span><h3>CI with GitHub Actions</h3><p>Backend (ruff, Alembic upgrade/check/downgrade, pytest on a real Postgres), frontend (tests, build), Docker builds with smoke tests. Branch protection requires them.</p></li>
+  <li><span class="n">#16</span><h3>Production images + multi-arch publish</h3><p>Frontend Dockerfile with dev/build/prod stages; nginx serving the build and proxying <code>/api</code>; runtime <code>/config.js</code>; images built natively for amd64 and arm64 and pushed to ghcr.io after green CI.</p></li>
+  <li><span class="n">#17</span><h3>Kubernetes manifests + VM setup</h3><p>Postgres and SeaweedFS StatefulSets, backend with a migration init container, worker CronJob, frontend, HTTPS ingress, NetworkPolicies, setup scripts. CI validates every manifest.</p></li>
+  <li><span class="n">#18</span><h3>Nightly backups + restore</h3><p>CronJob <code>pg_dump</code> at 02:30 IST, verified, last 7 kept; <code>restore-db.sh</code> with a safety copy. CI runs a real backup/restore round trip.</p></li>
+  <li><span class="n">#19</span><h3>Two setup fixes found on the real VM</h3><p>Wait for the node to register before waiting for Ready; point <code>KUBECONFIG</code> at <code>~/.kube/config</code>.</p><p class="learn">Learn: the first run on real infrastructure always teaches something CI can't.</p></li>
+  <li><span class="n">#20</span><h3>Automatic deploys</h3><p>Publish → Deploy workflow → SSH with a restricted key → the VM checks out that exact commit and rolls out the images tagged with it → the workflow checks the live site.</p></li>
+  <li class="phase">After launch</li>
+  <li><span class="n">#21</span><h3>Ollama fallback LLM</h3><p>Every LLM call tries Claude first; on any failure (no key, outage, rate limit, timeout) the same prompt and JSON schema go to Ollama running <code>qwen2.5:3b</code> on the VM's CPU. New StatefulSet with the model on its own disk, backend-only NetworkPolicy, nginx timeout raised to 300 s. A CI job runs a real Ollama with a tiny model.</p><p class="learn">Learn: design for the dependency being down. Same schema + same validation means the rest of the app doesn't know which model answered.</p></li>
+  <li><span class="n">#22</span><h3>Mobile-friendly layout</h3><p>On a 360 px phone the page was 488 px wide and scrolled sideways. Toolbar wraps, notifications become a full-width sheet, grids use <code>minmax(min(260px, 100%), 1fr)</code>, 40 px touch targets, 16 px inputs (stops iPhone zoom).</p><p class="learn">Learn: measure it. <code>document.documentElement.scrollWidth</code> vs the screen width found every overflow.</p></li>
+  <li><span class="n">#23</span><h3>Brain logo, moving sky-blue theme, interactive page</h3><p>Your brain logo redrawn as SVG; sky-blue palette; a slowly moving background (drifting light + gliding household drawings); greeting with clickable "ending soon" / "missing details" filters; tab counts; instant search; one-tap example questions; loading placeholders. Motion stops for reduced-motion users.</p><p class="learn">Learn: load once, filter in the browser, and tabs and search become instant at household scale.</p></li>
+  <li><span class="n">#24</span><h3>MCP server for Claude</h3><p>Five read-only tools at <code>/api/mcp</code> (search_products, get_product, upcoming_expiries, list_reminders, ask_my_bills). Personal access tokens created in the app's <b>Connect AI</b> panel: shown once, SHA-256 hash stored, revocable. Tests use the official MCP client.</p><p class="learn">Learn: AI assistants can be prompt-injected, so the tools only read. The worst case is reading your own data.</p></li>
+  <li><span class="n">#25</span><h3>Search: each word, products and covers</h3><p>Found by asking Claude "car insurance" through MCP: nothing came back. The search matched the whole phrase and ignored covers. Now every word must appear somewhere in the product or its covers (type, name, provider, policy number); same rule in the app's search box.</p><p class="learn">Learn: real use finds bugs that unit tests written by the same person miss.</p></li>
+  <li><span class="n">#26</span><h3>A2A agents (on hold, not merged)</h3><p>Coverage Advisor and Bill Reader agents with Agent Cards; the Advisor hands bill reading to the Bill Reader over A2A with the user's own token. Built and tested, kept open for later.</p><p class="learn">Learn: MCP gives an AI tools; A2A lets one agent hand a whole task to another.</p></li>
+  <li><span class="n">#27</span><h3>README polish</h3><p>Logo, live link, badges, screenshots (sample data), a Mermaid architecture diagram, how each AI part works, stack, roadmap. Architecture diagrams redrawn to match the code; empty placeholder folders removed.</p><p class="learn">Learn: check every claim in the docs against the code. One was wrong.</p></li>
+ </ol>
+</div></section>
+
+<style>
+.flow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 16px}
+.flow span{background:var(--pale);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:14px;font-weight:600}
+.flow i{color:var(--mute);font-style:normal}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 40px}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}}
+.deep{border-top:1px solid var(--line);padding-top:8px}
+.deep ul{padding-left:20px;margin:0 0 1em}.deep li{margin-bottom:4px}
+</style>
+<section class="band" id="inside"><div class="wrap">
+ <h2>How it works inside</h2>
+ <p class="intro">The parts you are most likely to be asked about, each with the flow, the key idea and where to look in the code.</p>
+
+ <div class="deep"><h3>1. Login: Google proves who you are, Memoory keeps the session</h3>
+ <div class="flow"><span>Google button</span><i>→</i><span>ID token</span><i>→</i><span>POST /auth/google</span><i>→</i><span>verify signature, audience, expiry</span><i>→</i><span>upsert user by sub</span><i>→</i><span>httpOnly JWT cookie</span></div>
+ <ul>
+  <li><b>httpOnly</b>: JavaScript can't read the cookie, so an XSS bug can't steal the session. <b>SameSite=Lax</b>: protects against CSRF. <b>Secure</b> in production: HTTPS only.</li>
+  <li>Users are keyed by Google's <code>sub</code> (stable), not email (can change).</li>
+  <li>Every route uses the <code>current_user</code> dependency and filters by <code>user_id</code>.</li>
+ </ul></div>
+
+ <div class="deep"><h3>2. Bill upload: OCR, then one forced tool call</h3>
+ <div class="flow"><span>1–5 files</span><i>→</i><span>magic-byte check, ≤10 MB</span><i>→</i><span>S3: user/doc/name</span><i>→</i><span>PDF text or Tesseract</span><i>→</i><span>Claude: save_bill_details</span><i>→</i><span>Pydantic clean</span><i>→</i><span>review form</span><i>→</i><span>Save</span></div>
+ <p>Forcing the tool (<code>tool_choice</code>) means Claude must answer as JSON matching a schema. The backend still validates every field; a bad value is dropped and becomes a question.</p>
+ <pre><code># backend/app/llm.py (shortened)
+response = client.messages.create(
+    model=settings.llm_model,            # claude-haiku-5-5
+    max_tokens=max_tokens,               # caps cost per call
+    system=system,
+    tools=[tool],
+    tool_choice={"type": "tool", "name": tool["name"]},   # must call this tool
+    messages=[{"role": "user", "content": content}],
+)</code></pre>
+ <ul>
+  <li><b>Prompt-injection guard:</b> the bill text sits inside <code>&lt;bill_text&gt;</code> tags and the prompt says it is data, not instructions.</li>
+  <li><b>The backend decides what's missing</b>; the LLM only words the question.</li>
+  <li><b>Nothing is saved until the user presses Save</b> (<code>POST /documents/{id}/confirm</code>). Files are served through the API, never as public links.</li>
+ </ul></div>
+
+ <div class="deep"><h3>3. Duplicate check</h3>
+ <ul>
+  <li>Only products with the <b>same purchase date</b> are compared.</li>
+  <li>Same item = brands don't conflict and model numbers match, or names are ≥ 0.8 similar.</li>
+  <li>Same item + same invoice number → <b>409 duplicate</b>, blocked. Same item, other invoice → <b>409 possible_duplicate</b>, saved only with "Save anyway" (<code>?allow_duplicate=true</code>).</li>
+ </ul></div>
+
+ <div class="deep"><h3>4. Covers: one product, many protections</h3>
+ <p>Each cover is a row: kind (warranty, guarantee, extended_warranty, part, insurance, amc), optional name ("Compressor"), start date, and <b>years or an exact end date</b>. A product is Active while <b>any</b> cover runs, so an AC with an expired warranty but a 10-year compressor cover stays Active. A renewal is a new row; history stays.</p></div>
+
+ <div class="deep"><h3>5. Ask: hybrid RAG with citations</h3>
+ <div class="flow"><span>question</span><i>→</i><span>embed (bge-small)</span><i>→</i><span>vector top-k</span><i>+</i><span>full-text top-k</span><i>→</i><span>RRF merge</span><i>→</i><span>top 6 chunks + product facts</span><i>→</i><span>Claude: give_answer</span><i>→</i><span>keep only real [S#]</span></div>
+ <div class="two">
+  <div>
+   <ul>
+    <li><b>Chunking:</b> whole lines, ≤ 800 characters, one line of overlap. Each chunk gets a header naming the product and document type, so a guarantee slip that never says "washing machine" is still found.</li>
+    <li><b>Embedding:</b> a 384-number vector of meaning. Queries get BGE's "Represent this sentence…" prefix.</li>
+    <li><b>Exact search per user:</b> the approximate HNSW index searched everyone's vectors and filtered by user afterwards, so it could miss your own. At household scale, exact search is fast.</li>
+    <li><b>No documents → no LLM call</b>, which saves cost.</li>
+   </ul>
+  </div>
+  <div>
+<pre><code># backend/app/rag.py
+def reciprocal_rank_fusion(*rankings, k=60):
+    """Each item scores sum(1 / (k + rank))."""
+    scores = {}
+    for ranking in rankings:
+        for rank, item in enumerate(ranking, start=1):
+            scores[item] = scores.get(item, 0) + 1 / (k + rank)
+    return sorted(scores, key=scores.get, reverse=True)</code></pre>
+   <p>RRF uses only ranks, not raw scores, so a cosine distance and a text rank can be merged without tuning.</p>
+  </div>
+ </div></div>
+
+ <div class="deep"><h3>6. Notifications: rules as data, worker as a job</h3>
+ <div class="two">
+  <div>
+<pre><code># backend/rules/notifications.yaml
+- name: insurance_renew_now
+  target: cover
+  when:
+    ends_within_days: 7
+    kinds: [insurance]
+  message: "Renew now: {cover} for {product}
+            ends on {end_date} ({days_left})."</code></pre>
+  </div>
+  <div><ul>
+   <li><b>Strict schema</b> (Pydantic): unknown keys and placeholders fail at load time. Loaded with <code>yaml.safe_load</code>, never <code>eval</code>.</li>
+   <li><b>Why <code>target:</code> not <code>on:</code></b>: YAML 1.1 reads a bare <code>on</code> as <code>true</code> (the "Norway problem").</li>
+   <li><b>No duplicates:</b> each notification has a dedupe key (rule + cover + due date); insert uses <code>ON CONFLICT DO NOTHING … RETURNING id</code>, so a rerun adds nothing.</li>
+   <li><b>"Today" is the Asia/Kolkata date</b> (<code>app/clock.py</code>), not UTC.</li>
+  </ul></div>
+ </div></div>
+
+ <div class="deep"><h3>7. Production images</h3>
+ <ul>
+  <li><b>Multi-stage Dockerfile</b> (frontend): <code>dev</code> (Vite, used by Compose), <code>build</code>, <code>prod</code> (nginx-unprivileged, non-root, port 8080). The final image has no Node, only static files.</li>
+  <li><b>Runtime config:</b> <code>/config.js</code> is written from env vars when the container starts, so one image works everywhere.</li>
+  <li><b>nginx resolves the backend per request</b> (<code>resolver</code> + a variable in <code>proxy_pass</code>). With a fixed address nginx refuses to start until the backend exists, a crash loop in Kubernetes. Its resolver ignores search domains, so k8s needs the full name <code>backend.memoory.svc.cluster.local</code>.</li>
+  <li><b>Backend image</b> bakes in Tesseract and the embedding model; runs as <code>appuser</code> (uid 1000).</li>
+  <li><b>Multi-arch:</b> built natively on amd64 and arm64 runners (no QEMU emulation), merged into one tag. The Oracle VM is ARM; your laptop is x86.</li>
+ </ul></div>
+
+ <div class="deep"><h3>8. CI/CD: three workflows</h3>
+ <div class="flow"><span>PR</span><i>→</i><span>CI: 6 jobs</span><i>→</i><span>merge</span><i>→</i><span>CI on main</span><i>→</i><span>Publish :sha + :latest</span><i>→</i><span>Deploy :sha</span><i>→</i><span>health check</span></div>
+ <table class="stack">
+  <thead><tr><th>Job</th><th>What it proves</th></tr></thead>
+  <tbody>
+   <tr><td>Backend</td><td>ruff lint; Alembic upgrade, <code>check</code> (models match migrations) and downgrade; pytest against real Postgres</td></tr>
+   <tr><td>Frontend</td><td>Vitest tests and a production build</td></tr>
+   <tr><td>Docker image ×2</td><td>Both images build; the embedding model works offline; nginx starts and <code>/api</code> answers 502 with no backend</td></tr>
+   <tr><td>Ollama fallback</td><td>a real Ollama (same pinned version as production) with a tiny model accepts both JSON schemas, and its replies pass our validation</td></tr>
+   <tr><td>Deploy files</td><td>shellcheck; manifests render and pass Kubernetes schemas (kubeconform); arm64 images exist; SeaweedFS starts; backup/restore round trip; a release pins every image to the sha</td></tr>
+  </tbody>
+ </table></div>
+
+ <div class="deep"><h3>9. Kubernetes: which file makes which object</h3>
+ <table class="stack">
+  <thead><tr><th>File</th><th>Object</th><th>Why that kind</th></tr></thead>
+  <tbody>
+   <tr><td><code>postgres.yaml</code>, <code>storage.yaml</code></td><td>StatefulSet + Service + volume</td><td>They own data: the pod keeps its disk across restarts</td></tr>
+   <tr><td><code>backend.yaml</code></td><td>Deployment + Service, init container <code>migrate</code></td><td>Stateless; migrations run before the API starts; rolling update with <code>maxUnavailable: 0</code></td></tr>
+   <tr><td><code>frontend.yaml</code></td><td>Deployment + Service</td><td>Stateless nginx</td></tr>
+   <tr><td><code>ollama.yaml</code></td><td>StatefulSet + Service</td><td>Keeps the ~2 GB model on its own disk; ready only once the model is downloaded; the deploy doesn't wait for it</td></tr>
+   <tr><td><code>worker.yaml</code>, <code>backup.yaml</code></td><td>CronJob (<code>timeZone: Asia/Kolkata</code>)</td><td>Run, finish, exit; no pod idle all day</td></tr>
+   <tr><td><code>ingress.yaml</code></td><td>Ingress + Traefik Middleware</td><td>Public entry for the domain, HTTPS, http→https redirect</td></tr>
+   <tr><td><code>network-policies.yaml</code></td><td>NetworkPolicy ×7</td><td>Default deny; only Traefik→frontend→backend→Postgres/storage/Ollama (worker and backup reach Postgres too)</td></tr>
+   <tr><td><code>config.yaml</code>, <code>site.env</code></td><td>ConfigMaps</td><td>Non-secret settings; <code>site.env</code> (domain, client id) stays out of Git</td></tr>
+   <tr><td><code>create-secrets.sh</code></td><td>Secret <code>memoory-secrets</code></td><td>Generated on the VM; never in Git, never on screen</td></tr>
+  </tbody>
+ </table>
+ <ul>
+  <li><b>Probes:</b> startup (up to 2.5 min for the model), liveness <code>/health</code> (restart if hung), readiness <code>/health/ready</code> (traffic only when the DB and storage answer).</li>
+  <li><b>HTTPS:</b> cert-manager sees the Ingress annotation, proves the domain to Let's Encrypt over http (http-01 challenge on port 80), stores the certificate in <code>memoory-tls</code>, renews about 30 days early.</li>
+  <li><b>Pods run as non-root</b> with all Linux capabilities dropped.</li>
+ </ul></div>
+
+ <div class="deep"><h3>10. Backups and automatic deploys</h3>
+ <ul>
+  <li><b>Backup:</b> <code>pg_dump --format=custom</code> to a <code>.tmp</code>, <code>pg_restore --list</code> proves it's readable, then rename; keep 7. Dumps sit on the VM disk: they cover mistakes, not a lost VM.</li>
+  <li><b>Restore:</b> type <code>RESTORE</code>, CronJobs paused, backend scaled to 0, safety dump, <code>pg_restore --clean --if-exists --single-transaction</code>, app back up even on failure.</li>
+  <li><b>Deploy key</b> in <code>authorized_keys</code> with <code>command="remote-deploy.sh",restrict</code>: whatever GitHub asks to run, only that script runs, and it accepts only a commit sha that is on <code>main</code>.</li>
+  <li><b>Pinned host key</b> (<code>DEPLOY_KNOWN_HOSTS</code>): the workflow refuses to talk to a server pretending to be the VM.</li>
+  <li><b>Exact build:</b> <code>deploy.sh</code> writes a tiny overlay pinning both images to the sha; rolling back = deploying an older sha.</li>
+ </ul></div>
+
+ <div class="deep"><h3>11. Ollama fallback: same question, same shape, another model</h3>
+ <div class="flow"><span>call_tool</span><i>→</i><span>Claude (forced tool)</span><i>→ fails →</i><span>Ollama /api/chat</span><i>→</i><span>format = tool's JSON schema</span><i>→</i><span>same Pydantic validation</span></div>
+ <div class="two">
+  <div><ul>
+   <li><b>Why not tool calling on Ollama:</b> small models are unreliable at choosing to call a tool. <b>Structured outputs</b> (<code>format</code>) constrain decoding: the model can only produce tokens that fit the schema, so the reply always parses.</li>
+   <li><b>Context window:</b> <code>num_ctx</code> 8192; Ollama's default 4096 is too small for a full bill (~4,000 tokens) + prompt + schema.</li>
+   <li><b>Speed:</b> 1–2 minutes per bill on 4 ARM cores, so Ollama's timeout is 180 s and nginx's <code>/api</code> read timeout 300 s.</li>
+   <li><b>Off by default:</b> empty <code>OLLAMA_URL</code> = no fallback. Claude working = Ollama never called.</li>
+  </ul></div>
+  <div>
+<pre><code># backend/app/llm.py (shortened)
+def call_tool(system, tool, content, missing, max_tokens):
+    try:
+        return call_claude(system, tool, content, missing, max_tokens)
+    except LLMError:
+        if not settings.ollama_url:
+            raise
+    return call_ollama(system, tool, content, missing, max_tokens)</code></pre>
+  </div>
+ </div></div>
+
+ <div class="deep"><h3>12. MCP server: Claude reads your purchases</h3>
+ <div class="flow"><span>Claude Desktop / Code</span><i>→</i><span>POST /api/mcp + Bearer mem_…</span><i>→</i><span>TokenAuth (401 if bad)</span><i>→</i><span>user id in the request</span><i>→</i><span>tool (read-only, filtered by user)</span></div>
+ <div class="two">
+  <div><ul>
+   <li><b>Where:</b> inside the backend, official MCP Python SDK v2, streamable HTTP, <b>stateless + JSON responses</b>: every request stands alone, so it works behind nginx and with more than one pod.</li>
+   <li><b>Tokens:</b> <code>mem_</code> + 32 random bytes. Only the <b>SHA-256 hash</b> is stored (fast hash is fine for random tokens, unlike passwords). Shown once, revocable, last-used time, max 10 per user.</li>
+   <li><b>Read-only on purpose:</b> text in a web page or even a bill can steer an AI (prompt injection). Read-only tools cap the damage at reading your own data.</li>
+   <li><b>Why not OAuth yet:</b> needs an authorization server. Tokens work today with Claude Code (<code>--header</code>) and Claude Desktop (<code>mcp-remote</code>). ChatGPT and claude.ai connectors need OAuth, the next step.</li>
+  </ul></div>
+  <div>
+<pre><code># backend/app/mcp_server.py (shortened)
+@mcp.tool(annotations=READ_ONLY)
+def upcoming_expiries(ctx: Context, days: int = 30) -&gt; list[Expiry]:
+    """Covers ending in the next `days` days, soonest first."""
+    if not 1 &lt;= days &lt;= 365:
+        raise ToolError("days must be between 1 and 365.")
+    user_id = user_id_from(ctx)       # set by TokenAuth
+    with SessionLocal() as db:
+        return find_expiries(db, user_id, days)</code></pre>
+  </div>
+ </div></div>
+
+ <div class="deep"><h3>13. Search: every word, anywhere in the product or its covers</h3>
+ <ul>
+  <li>"car insurance" → words <code>car</code>, <code>insurance</code>. A product matches if <b>each word</b> appears in its name, brand, model or store, <b>or</b> in one of its covers (type label, name, provider, policy number). Words may match different fields.</li>
+  <li>SQL: one <code>AND</code> per word; inside, <code>OR</code> over the product columns plus <code>Product.covers.any(...)</code> (an <code>EXISTS</code> subquery). <code>%</code> and <code>_</code> are escaped so they're searched literally.</li>
+  <li>The app's search box uses the same rule in JavaScript (<code>matchesSearch</code>), so the app and Claude agree.</li>
+ </ul></div>
+
+ <div class="deep"><h3>14. Phone layout and the moving theme</h3>
+ <ul>
+  <li><b>No sideways scroll:</b> <code>minmax(min(260px, 100%), 1fr)</code> grids, <code>min-width: 0</code> on flex inputs, <code>overflow-wrap</code> for long file names; one <code>@media (max-width: 600px)</code> block.</li>
+  <li><b>Moving background:</b> two fixed pseudo-elements on <code>body</code> (<code>::before</code> drifting light, <code>::after</code> gliding drawings) that animate only <code>transform</code>, which the GPU handles cheaply. <code>prefers-reduced-motion</code> turns all of it off.</li>
+  <li><b>Two CSS traps found by screenshots:</b> the body's own background painted over the negative-z-index layers (moved the colour to <code>:root</code>); the header's <code>backdrop-filter</code> made it the containing block for the fixed Connect AI panel, clipping it to 60 px (render it with a React portal into <code>&lt;body&gt;</code>).</li>
+ </ul></div>
+</div></section>
+
+<style>
+.steps{counter-reset:s;list-style:none;padding:0;margin:0 0 20px}
+.steps>li{counter-increment:s;position:relative;padding:0 0 16px 46px}
+.steps>li::before{content:counter(s);position:absolute;left:0;top:0;width:32px;height:32px;border-radius:50%;background:var(--g);color:#fff;font:700 15px/32px Outfit,sans-serif;text-align:center}
+.steps b{font-family:Outfit,sans-serif;font-size:17px}
+.steps ul{padding-left:18px;margin:4px 0 6px}
+.note{border-left:4px solid var(--acc);background:var(--bg);padding:10px 14px;border-radius:0 8px 8px 0;margin:0 0 16px;max-width:80ch}
+</style>
+<section class="band alt" id="live"><div class="wrap">
+ <h2>Going live: every step, in the order we did it</h2>
+ <p class="intro">From an empty Oracle account to https://memoory.duckdns.org. The notes in orange are where we got stuck.</p>
+ <div class="two">
+ <div>
+ <h3>Oracle Cloud</h3>
+ <ol class="steps">
+  <li><b>Create the VCN with the wizard</b><ul><li>Networking → Virtual cloud networks → Start VCN Wizard → <i>Create VCN with Internet Connectivity</i>.</li><li>Name <code>memoory-vcn</code>, CIDR <code>10.0.0.0/16</code>. It creates a public subnet (<code>10.0.0.0/24</code>), an Internet Gateway and a route <code>0.0.0.0/0</code> → gateway.</li></ul></li>
+  <li><b>Open ports 80 and 443</b><ul><li>Subnet → Security tab → Default Security List → Security rules → Add Ingress Rules: source <code>0.0.0.0/0</code>, TCP, port 80; again for 443. Port 22 is open by default.</li></ul></li>
+  <li><b>Create the instance</b><ul><li>Image <b>Canonical Ubuntu 24.04</b> (non-Minimal; Oracle picks the aarch64 build for an ARM shape).</li><li>Shape: Ampere tab → <b>VM.Standard.A1.Flex</b>, 4 OCPU / 24 GB ("Always Free-eligible").</li><li>Existing VCN <code>memoory-vcn</code>, public subnet, public IPv4 ON; download the SSH private key; boot volume 100 GB.</li></ul></li>
+  <li><b>Out of capacity → upgrade to Pay As You Go</b><ul><li>Billing → Upgrade and Manage Payment → Pay As You Go. Always Free resources stay free; PAYG gets A1 capacity first.</li></ul></li>
+  <li><b>Budget alert</b><ul><li>Billing → Budgets → amount 1, alert on actual spend at 1%: any real charge emails you.</li></ul></li>
+  <li><b>Reserve the public IP</b><ul><li>Instance → VNIC → IP administration → ⋯ Edit → <i>No public IP</i> → Update; Edit again → <i>Reserved public IP</i> → create <code>memoory-ip</code>. Result: <code>130.210.117.132</code>, fixed.</li></ul></li>
+ </ol>
+ <p class="note">The upgrade puts a $100 (about ₹9,000) <b>authorization hold</b> on the card. Oracle reverses it at once; the bank decides when it disappears. Checked on 19 Dec: no invoice and ₹0 in Cost analysis, so nothing was charged. If the hold is still there around 28–30 Dec, ask the card's customer care to release it.</p>
+ <p class="note">The E2 shapes (AMD) are <b>not</b> Always Free: they would spend trial credits and stop when the trial ends.</p>
+ </div>
+ <div>
+ <h3>Laptop, DNS, Google, GitHub</h3>
+ <ol class="steps">
+  <li><b>SSH from Windows</b>
+<pre><code>Copy-Item ".\ssh-key-2026-12-16 (2).key" "$HOME\.ssh\memoory.key"
+icacls "$HOME\.ssh\memoory.key" /inheritance:r /grant:r "$($env:USERNAME):R"
+ssh -i "$HOME\.ssh\memoory.key" ubuntu@130.210.117.132</code></pre>
+  <code>icacls</code> makes the key readable only by you; Windows SSH refuses a key others can read.</li>
+  <li><b>DuckDNS</b><ul><li>Sign in with Google, add domain <code>memoory</code>, set current ip to <code>130.210.117.132</code>, update ip. Check with <code>nslookup memoory.duckdns.org</code>.</li></ul></li>
+  <li><b>Make the images public</b><ul><li>GitHub → Packages → <code>memoory-backend</code> and <code>memoory-frontend</code> → Package settings → Change visibility → Public (type the package name to confirm).</li></ul></li>
+  <li><b>Google OAuth origin</b><ul><li>Google Cloud Console → Google Auth Platform → Clients → your web client → Authorized JavaScript origins → add <code>https://memoory.duckdns.org</code> (no trailing slash).</li></ul></li>
+  <li><b>Production API key</b><ul><li>Claude Console → API keys → Create key <code>memoory-prod</code>. Separate from <code>memoory-local</code>, so one can be revoked without the other.</li></ul></li>
+ </ol>
+ </div>
+ </div>
+
+ <h3>On the VM</h3>
+ <div class="two">
+ <div>
+ <ol class="steps">
+  <li><b>Get the code and set up the cluster</b>
+<pre><code>sudo apt-get update &amp;&amp; sudo apt-get install -y git
+git clone https://github.com/SundarChandran/Memoory.git
+cd Memoory
+./deploy/scripts/setup-vm.sh you@example.com</code></pre>
+  Opens 80/443 in Oracle's iptables, installs k3s, cert-manager and the Let's Encrypt issuers.</li>
+  <li><b>Site settings</b>
+<pre><code>cp deploy/k8s/site.env.example deploy/k8s/site.env
+nano deploy/k8s/site.env    # DOMAIN, GOOGLE_CLIENT_ID</code></pre></li>
+  <li><b>Secrets</b> (asks for the API key, hidden)
+<pre><code>./deploy/scripts/create-secrets.sh</code></pre></li>
+ </ol>
+ </div>
+ <div>
+ <ol class="steps" start="4" style="counter-reset:s 3">
+  <li><b>Deploy and test</b>
+<pre><code>./deploy/scripts/deploy.sh
+kubectl -n memoory get pods
+kubectl -n memoory get certificate
+kubectl -n memoory exec deploy/backend -- python -m app.seed you@gmail.com</code></pre></li>
+  <li><b>Automatic deploys</b>
+<pre><code>cd ~/Memoory &amp;&amp; git checkout main &amp;&amp; git pull
+./deploy/scripts/setup-deploy-key.sh 130.210.117.132</code></pre>
+  GitHub → Settings → Environments → <code>production</code> (limited to <code>main</code>): secrets <code>DEPLOY_SSH_KEY</code>, <code>DEPLOY_KNOWN_HOSTS</code>; variables <code>DEPLOY_HOST</code>, <code>DEPLOY_URL</code>. Press Enter on the VM to delete the private key. Then Actions → Deploy → Run workflow.</li>
+ </ol>
+ </div>
+ </div>
+
+ <h3>After launch: Ollama and Claude</h3>
+ <div class="two">
+ <div>
+ <ol class="steps">
+  <li><b>Watch Ollama come up</b> (after the #21 deploy)
+<pre><code>kubectl -n memoory get pod ollama-0 -w     # ContainerCreating → 0/1 → 1/1 Running
+kubectl -n memoory logs -f ollama-0        # model download progress
+kubectl -n memoory exec ollama-0 -- ollama run qwen2.5:3b "Say hello in 5 words"
+kubectl -n memoory exec deploy/backend -- python -c "import urllib.request; print(urllib.request.urlopen('http://ollama:11434/api/version').read())"</code></pre>
+  <code>ContainerCreating</code> for a few minutes = pulling the ~1–2 GB image; <code>0/1 Running</code> = downloading the model.</li>
+  <li><b>Create a token</b><ul><li>App → <b>Connect AI</b> → name it (e.g. "Claude Desktop") → Create token. Copy it now; it's shown once.</li></ul></li>
+ </ol>
+ </div>
+ <div>
+ <ol class="steps" start="3" style="counter-reset:s 2">
+  <li><b>Claude Desktop</b><ul><li>Needs Node.js (<code>node -v</code>). Settings → Developer → Edit Config → paste the panel's Claude Desktop JSON → Quit from the tray and reopen.</li><li>Settings → Developer should show <b>memoory · Running</b>.</li><li>If Claude opens the browser instead, name the tool: "Use the memoory MCP tool search_products…".</li></ul></li>
+  <li><b>Claude Code</b>
+<pre><code>claude mcp add --transport http memoory https://memoory.duckdns.org/api/mcp \
+  --header "Authorization: Bearer mem_..."</code></pre>
+  Then <code>/mcp</code> in Claude Code shows it connected.</li>
+ </ol>
+ </div>
+ </div>
+</div></section>
+
+<section class="band" id="problems"><div class="wrap">
+ <h2>Problems we hit, and what each one taught</h2>
+ <p class="intro">Real projects are mostly this table. Each row is a good interview story: symptom, cause, fix.</p>
+ <table class="stack">
+  <thead><tr><th>Symptom</th><th>Cause</th><th>Fix and lesson</th></tr></thead>
+  <tbody>
+   <tr><td><code>docker compose up</code> fails pulling MinIO</td><td>MinIO removed its free images</td><td>SeaweedFS behind the S3 API (PR #4). Depend on standards, not vendors.</td></tr>
+   <tr><td>Commits landed on an already merged PR #7</td><td>Pushed to the old branch without checking</td><td>Moved the work to PR #8, restored #7's description. Always check a PR is open before pushing.</td></tr>
+   <tr><td>Duplicate check never fired</td><td>The form dropped <code>invoice_number</code> and <code>model</code></td><td>Added the inputs plus hidden fields. Test the whole path, not just the function.</td></tr>
+   <tr><td>Card suggestions vanished</td><td>List reload unmounted the cards</td><td>Quiet reload (<code>load({quiet: true})</code>).</td></tr>
+   <tr><td>Reindex: duplicate chunk key</td><td>DELETE not flushed before INSERT</td><td><code>db.flush()</code> first. Know when your ORM actually sends SQL.</td></tr>
+   <tr><td>Ask could miss your own documents</td><td>HNSW searched all users, then filtered</td><td>Exact per-user search (migration 0005) + a test that fails if the index returns.</td></tr>
+   <tr><td><code>alembic check</code> failed</td><td>Function index with <code>REGCONFIG</code> compared badly</td><td>Write the expression with <code>text()</code>.</td></tr>
+   <tr><td>A rule key became <code>true</code></td><td>YAML 1.1 reads <code>on</code> as a boolean</td><td>Renamed to <code>target:</code>; the strict schema caught it.</td></tr>
+   <tr><td>Notification count negative</td><td><code>rowcount</code> unreliable with ON CONFLICT</td><td>Count rows from <code>RETURNING</code>.</td></tr>
+   <tr><td>Docker Desktop "metadata.db input/output error"</td><td>Same 1 GB image built twice in parallel</td><td>Build once, worker reuses it (PR #14).</td></tr>
+   <tr><td>Branch protection approvals can't be 0</td><td>Solo repo</td><td>Untick "Require approvals"; keep required status checks.</td></tr>
+   <tr><td>nginx wouldn't start in CI</td><td>Fixed <code>proxy_pass</code> resolves at startup</td><td>Per-request resolver. Found by a smoke test before production.</td></tr>
+   <tr><td>Oracle: image doesn't match shape</td><td>x86 image on an ARM shape</td><td>Use an aarch64 image.</td></tr>
+   <tr><td>Oracle: public IP needs a public subnet</td><td>VCN created without one</td><td>VCN Wizard "with Internet Connectivity"; DNS labels can't have hyphens.</td></tr>
+   <tr><td>"Out of capacity", then "Too many requests"</td><td>Free A1 capacity full in Mumbai; retried too fast</td><td>Pay As You Go + budget alert; space out retries.</td></tr>
+   <tr><td>No "Reserved public IP" option</td><td>Ephemeral IP still attached</td><td>Set No public IP first, then Reserved.</td></tr>
+   <tr><td>Windows <code>ssh</code> key not found</td><td><code>*</code> not expanded; placeholder IP; three keys</td><td>Copy the newest key to a fixed name, use the real IP.</td></tr>
+   <tr><td><code>setup-vm.sh</code>: "no matching resources"</td><td>Waited for Ready before the node registered</td><td>Wait for the node to appear first (PR #19).</td></tr>
+   <tr><td><code>kubectl</code>: permission denied</td><td>k3s kubectl reads the root-only config</td><td><code>KUBECONFIG=$HOME/.kube/config</code> in <code>.bashrc</code> (PR #19).</td></tr>
+   <tr><td><code>kubectl</code> on the laptop: connection refused</td><td>The cluster is on the VM</td><td>SSH in first; run cluster commands there.</td></tr>
+   <tr><td>Backend <code>Init:Error</code> on first deploy</td><td>Migrations started before Postgres finished first-time setup</td><td>Nothing: Kubernetes retried the init container and it passed. Design for retries.</td></tr>
+   <tr><td>CI: shellcheck SC2012</td><td><code>ls</code> in a pipeline</td><td>Use a glob.</td></tr>
+   <tr><td>Deploy could run for a commit with no images</td><td>Publish can "succeed" with skipped jobs</td><td>Deploy checks both images exist first.</td></tr>
+   <tr><td><code>pods "ollama-0" not found</code></td><td>Ran right after merging; CI → Publish → Deploy takes ~15 min</td><td>Wait for Deploy to go green, or <code>kubectl get pods -w</code>.</td></tr>
+   <tr><td><code>logs -f</code>: "context deadline exceeded"</td><td>Container still <code>ContainerCreating</code> (pulling the image)</td><td><code>kubectl describe pod</code> Events show "Pulling image"; wait.</td></tr>
+   <tr><td>Installing <code>mcp</code> broke FastAPI locally</td><td>pip upgraded Starlette past FastAPI's pin</td><td>Install against <code>requirements.txt</code> together; the resolver picks a compatible Starlette (0.46).</td></tr>
+   <tr><td>MCP tests: "can only be started once"</td><td>The SDK's session manager is single-use; tests start the app many times</td><td>Build a fresh session manager on every app start.</td></tr>
+   <tr><td>Connect AI panel clipped to a 60 px strip</td><td>Header's <code>backdrop-filter</code> became the panel's containing block</td><td>Render the panel with <code>createPortal</code> into <code>&lt;body&gt;</code>.</td></tr>
+   <tr><td>Moving background invisible</td><td>Body background painted over the negative z-index layers</td><td>Page colour on <code>:root</code> only.</td></tr>
+   <tr><td>Claude used the browser, not Memoory</td><td>The model picked another tool; MCP was running fine</td><td>Name the tool in the request; start a new chat after adding a server.</td></tr>
+   <tr><td>"car insurance" found nothing</td><td>Search matched the whole phrase, ignored covers</td><td>Each word, products and covers (PR #25).</td></tr>
+   <tr><td>ChatGPT can't connect to the MCP server</td><td>ChatGPT supports only OAuth / no auth, no custom header</td><td>OAuth for MCP is on the roadmap.</td></tr>
+   <tr><td>A2A: damaged PDF crashed the Bill Reader</td><td>OCR error not caught; found only by running it over real HTTP</td><td>Reply with a readable message + a test (PR #26).</td></tr>
+  </tbody>
+ </table>
+</div></section>
+
+<section class="band alt" id="commands"><div class="wrap">
+ <h2>Command cheat sheet</h2>
+ <div class="two">
+ <div>
+ <h3>Local (laptop)</h3>
+<pre><code>docker compose up --build        # start everything (first time, or after requirements change)
+docker compose up                # start again, code changes reload by themselves
+docker compose restart backend   # after a git pull with a new migration
+docker compose logs -f backend   # follow API logs
+docker compose exec backend python -m app.seed you@gmail.com   # demo data
+docker compose exec backend python -m app.reindex              # rebuild Ask index (one time)
+# Never: docker compose down -v / docker volume prune (deletes your data)</code></pre>
+ <h3>Git workflow</h3>
+<pre><code>git checkout main &amp;&amp; git pull
+git checkout -b feature/short-name
+git add -A &amp;&amp; git commit -m "What and why"
+git push -u origin feature/short-name   # then open a PR, wait for green CI, merge</code></pre>
+ <h3>Tests</h3>
+<pre><code>cd backend &amp;&amp; pytest -q &amp;&amp; ruff check .
+cd frontend &amp;&amp; npm test &amp;&amp; npm run build</code></pre>
+ </div>
+ <div>
+ <h3>On the VM</h3>
+<pre><code>kubectl -n memoory get pods                         # everything Running?
+kubectl -n memoory logs deploy/backend              # API logs
+kubectl -n memoory logs deploy/backend -c migrate   # migration logs
+kubectl -n memoory describe certificate memoory-tls # HTTPS status
+kubectl -n memoory create job --from=cronjob/worker worker-now
+kubectl -n memoory create job --from=cronjob/postgres-backup backup-now
+kubectl -n memoory logs job/worker-now
+./deploy/scripts/restore-db.sh                      # list backups
+./deploy/scripts/create-secrets.sh --update-api-key # rotate the Anthropic key
+cd ~/Memoory &amp;&amp; git checkout main &amp;&amp; git pull &amp;&amp; ./deploy/scripts/deploy.sh   # manual deploy</code></pre>
+ <h3>Ollama and MCP</h3>
+<pre><code>kubectl -n memoory get pod ollama-0                 # 1/1 Running = model ready
+kubectl -n memoory logs ollama-0 | tail             # what Ollama did
+kubectl -n memoory exec ollama-0 -- ollama list     # models on its disk
+# test the fallback: remove the key, ask something, put it back
+kubectl -n memoory set env deploy/backend ANTHROPIC_API_KEY=""
+kubectl -n memoory set env deploy/backend ANTHROPIC_API_KEY-
+# MCP without an AI app: MCP Inspector, Streamable HTTP, your token
+npx @modelcontextprotocol/inspector</code></pre>
+ <h3>Copy a backup to the laptop</h3>
+<pre><code># on the VM
+kubectl -n memoory cp postgres-0:/backups/memoory-20261216-210000.dump ~/memoory.dump
+# on the laptop (PowerShell)
+scp -i "$HOME\.ssh\memoory.key" ubuntu@130.210.117.132:~/memoory.dump .</code></pre>
+ <h3>Roll back</h3>
+ <p>GitHub → Actions → Deploy → Run workflow → paste an older commit sha from <code>main</code>.</p>
+ </div>
+ </div>
+</div></section>
+
+<style>
+.qa{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+@media(max-width:900px){.qa{grid-template-columns:minmax(0,1fr)}}
+.qa div{border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.qa b{display:block;font-family:Outfit,sans-serif;font-size:17px;margin-bottom:4px}
+.qa p{margin:0}
+</style>
+<section class="band" id="explain"><div class="wrap">
+ <h2>Explain it in an interview</h2>
+ <p class="intro">Short answers to the questions this project invites. Say the decision, then the reason.</p>
+ <div class="qa">
+  <div><b>What is Memoory?</b><p>A household product tracker: upload a bill, it reads the details with OCR and Claude, tracks every warranty, guarantee and insurance, reminds you before they end, and answers questions from your own documents with citations.</p></div>
+  <div><b>Why force a tool call?</b><p>It turns the LLM's answer into JSON with a schema. I still validate every field with Pydantic, because a schema guarantees shape, not truth.</p></div>
+  <div><b>Why hybrid search?</b><p>Vectors find meaning, full-text finds exact tokens like invoice numbers. Reciprocal Rank Fusion merges the two by rank, so no score tuning.</p></div>
+  <div><b>Why no vector index?</b><p>HNSW filtered by user after searching everyone, so it could miss a user's own chunks. Per-user exact search is correct and fast at household scale; at larger scale, iterative scans or partitioning.</p></div>
+  <div><b>How do you stop prompt injection from a bill?</b><p>The text is wrapped as data, the model can only call one tool, outputs are validated, and nothing is saved until the user confirms.</p></div>
+  <div><b>Why YAML rules for notifications?</b><p>Reminders change more often than code. Rules are data with a strict schema, can't execute code, and the evaluator is a pure function that's easy to test.</p></div>
+  <div><b>How do you avoid duplicate notifications?</b><p>A unique dedupe key per rule, cover and due date, and an insert with ON CONFLICT DO NOTHING. The job is idempotent.</p></div>
+  <div><b>Why k3s on one VM?</b><p>Real Kubernetes objects (StatefulSets, CronJobs, Ingress, NetworkPolicies) at zero cost. Same manifests would run on a managed cluster.</p></div>
+  <div><b>How do deploys work?</b><p>Each merge publishes images tagged with the commit; a workflow SSHes in with a key that can only run the deploy script, which rolls out exactly that commit. Rollback is redeploying an older sha.</p></div>
+  <div><b>How are migrations handled in production?</b><p>An init container runs Alembic before the API starts; with maxUnavailable 0 the old version keeps serving until the new one is ready.</p></div>
+  <div><b>Where are the secrets?</b><p>Generated on the server into a Kubernetes Secret, deploy credentials in a GitHub Environment limited to main. None in Git, none on screen.</p></div>
+  <div><b>What happens when Claude is down?</b><p>Every call falls back to Ollama on the same VM with the same prompt and JSON schema (constrained decoding), then the same validation. Slower, less accurate, but the user always reviews before saving.</p></div>
+  <div><b>What is your MCP server?</b><p>Five read-only tools inside the backend at /api/mcp. Claude Code or Desktop connects with a personal access token; only its hash is stored, and every query is scoped to its owner.</p></div>
+  <div><b>Why are the MCP tools read-only?</b><p>An AI assistant can be steered by text in a page or a document. With read-only tools the worst case is reading your own data; writes would need a confirmation step.</p></div>
+  <div><b>MCP vs A2A?</b><p>MCP gives an AI tools to call. A2A lets one agent hand a whole task to another agent and get a result, discovered through its Agent Card. I built both; A2A is on hold.</p></div>
+  <div><b>Tell me about a bug you found.</b><p>Asking Claude "car insurance" through my MCP server returned nothing: search matched the whole phrase and ignored covers. Now each word can match the product or any cover, in SQL and in the app.</p></div>
+  <div><b>What would you do next?</b><p>OAuth for MCP so ChatGPT and claude.ai can connect, per-token rate limits to cap AI spend, off-site backups including bill files, and merging the A2A agents.</p></div>
+ </div>
+</div></section>
+
+<style>
+.next{background:linear-gradient(135deg,#0a6fae,#556bda);color:#fff}
+.next p,.next li{color:#e0f2fe}
+.next h2{color:#fff}
+.nx{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:10px}
+@media(max-width:900px){.nx{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.nx{grid-template-columns:minmax(0,1fr)}}
+.nx div{background:rgba(255,255,255,.1);border-radius:12px;padding:14px 16px}
+.nx b{display:block;font:700 18px Outfit,sans-serif;color:#fff;margin-bottom:4px}
+</style>
+<section class="band next" id="next"><div class="wrap">
+ <h2>What's next</h2>
+ <p>All planned PRs are done except A2A, which is on hold. Ideas for later, none started:</p>
+ <div class="nx">
+  <div><b>A2A agents (#26)</b><p>Built and tested; merge it when you want the Advisor → Bill Reader handoff live.</p></div>
+  <div><b>OAuth for MCP</b><p>So ChatGPT and claude.ai connectors can use Memoory too, with a "Sign in with Google → Allow" page.</p></div>
+  <div><b>Rate limits per token</b><p>Cap AI calls per hour so a leaked token can't run up Claude charges. Until then, set a Console spend limit.</p></div>
+  <div><b>Off-site backups</b><p>Copy database dumps and the bill files (SeaweedFS) off the VM, so losing the VM loses nothing.</p></div>
+ </div>
+ <p style="margin-top:24px;font-size:14px">Source: github.com/SundarChandran/Memoory, docs/decisions.md and PRs #1–#27. Updated 20 December 2026.</p>
+</div></section>
+
+<script>
+{
+  for (const pre of document.querySelectorAll('pre')) {
+    const b = document.createElement('button');
+    b.className = 'copy';
+    b.type = 'button';
+    b.textContent = 'Copy';
+    b.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(pre.querySelector('code').textContent);
+        b.textContent = 'Copied';
+      } catch (e) {
+        b.textContent = 'Select and copy';
+      }
+      setTimeout(() => { b.textContent = 'Copy'; }, 1600);
+    });
+    pre.appendChild(b);
+  }
+}
+</script>
+</body>
+</html>

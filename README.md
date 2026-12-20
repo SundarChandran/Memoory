@@ -12,7 +12,8 @@ reminds you before any of them ends, and answers questions from your own documen
   <a href="https://memoory.duckdns.org"><b>Live app</b></a> ·
   <a href="docs/architecture/README.md">Architecture</a> ·
   <a href="docs/decisions.md">Decisions</a> ·
-  <a href="deploy/README.md">Deploy guide</a>
+  <a href="deploy/README.md">Deploy guide</a> ·
+  <a href="docs/build-guide.html">Build guide</a>
 </p>
 
 <p align="center">
@@ -67,7 +68,7 @@ flowchart LR
 | **Reminders** | A Kubernetes CronJob runs YAML rules daily. A dedupe key + `ON CONFLICT DO NOTHING` means a rule never notifies twice. |
 | **MCP server** | Inside the backend at `/api/mcp` (official MCP SDK, streamable HTTP). Five read-only tools. Personal access tokens: shown once, only a SHA-256 hash stored, revocable. |
 
-More in [docs/architecture](docs/architecture/README.md) (diagrams per flow) and [docs/decisions.md](docs/decisions.md) (every choice and why).
+More in [docs/architecture](docs/architecture/README.md) (diagrams per flow) and [docs/decisions.md](docs/decisions.md) (every choice and why). The whole journey, PR by PR, with setup steps, problems and fixes, commands and interview answers, is in [docs/build-guide.html](docs/build-guide.html) (download it and open it in a browser).
 
 ## Tech stack
 
