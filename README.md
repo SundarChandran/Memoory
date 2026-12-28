@@ -219,6 +219,25 @@ Each agent describes itself in its Agent Card at `<agent URL>/.well-known/agent-
 python -m app.agents.cli --token mem_... "What ends in the next 60 days?"
 python -m app.agents.cli --token mem_... --file bill.pdf "Do I already own something like this?"
 ```
+No Python on your machine? Run the same CLI in Docker from `backend/` (PowerShell shown; use `$(pwd)` on macOS/Linux):
+```
+docker run --rm -v "${PWD}:/app" -w /app python:3.13-slim sh -c "pip install -q 'a2a-sdk[http-server]==1.4.*' httpx && python -m app.agents.cli --token mem_... --file bill.pdf 'Do I already own something like this?'"
+```
+
+**What a real run looks like** (live app, sample bill). Claude chose both steps itself:
+```json
+{
+  "answer": "Yes, this exact coffee maker, the Preethi Cafe Zest CM 210, is already in your saved records ... warranty ending 24 Nov 2028 [S18]. ... the record matches this bill's invoice number, so it may already be stored.",
+  "mode": "agent",
+  "steps": [
+    {"tool": "read_attached_bill", "agent": "Memoory Bill Reader"},
+    {"tool": "search_my_bills", "query": "coffee maker drip coffee machine Preethi"}
+  ],
+  "bill": {"fields": {"name": "Preethi Cafe Zest Drip Coffee Maker ...", "purchase_date": "2026-11-24", "...": "..."}},
+  "sources": [{"id": "S18", "product_name": "Preethi Cafe Zest Drip Coffee Maker ..."}]
+}
+```
+Asked "What ends in the next 60 days?" with no bill, it skips the Bill Reader and calls only `covers_ending_soon`.
 
 ## CI/CD
 

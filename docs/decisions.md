@@ -183,6 +183,10 @@ Built in PR #26 (2026-12-17), with the official A2A Python SDK (`a2a-sdk` 1.4, p
 - **Fallback:** if Claude can't be used (no key, API down), the Advisor uses the old fixed routing, whose answers still have the Ollama fallback. The 3B Ollama model isn't trusted to plan tool calls. The reply's JSON says which mode answered (`"mode": "agent"` or `"fixed"`) and, in agent mode, the steps taken.
 - **Cost:** one question is 2-3 Haiku calls instead of 1 (each round is a call), still a few paise.
 - **Tests** script a fake Claude (which tools it calls, then its answer) and check what the tools returned to it, that another user's data never reaches it, the step limit, and the fallback.
+- **If Claude fails midway** after the Bill Reader already read the bill, the fallback reuses that reading instead of calling the Bill Reader again.
+- **Checked live (2026-12-28, merged in PR #26):**
+  - "What ends in the next 60 days?" → one step, `covers_ending_soon`.
+  - A coffee-maker bill + "Do I already own something like this?" → `read_attached_bill` (Bill Reader over A2A), then `search_my_bills` with Claude's own query ("coffee maker drip coffee machine Preethi"). The answer found the saved product and noticed the same invoice number, so it warned about a duplicate upload. Fixed routing could not have combined the two.
 
 ## 7. MCP server tools
 Built in PR #24 (2026-12-17). Read-only, five tools:

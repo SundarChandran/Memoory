@@ -60,12 +60,12 @@ table{border-collapse:collapse;width:100%;font-size:15px}th,td{text-align:left;v
   <div>
    <div class="brandrow"><svg viewBox="0 0 64 64" width="44" height="44" aria-hidden="true"><defs><clipPath id="gl"><rect width="31" height="64"/></clipPath><g id="gh" fill="#556bda"><circle cx="26" cy="20" r="7"/><circle cx="19.5" cy="26" r="6.5"/><circle cx="17.5" cy="34" r="6.5"/><circle cx="20" cy="41.5" r="6"/><circle cx="26.5" cy="45" r="6"/><rect x="22" y="18" width="12" height="30"/></g></defs><rect width="64" height="64" rx="16" fill="#f6faeb"/><g transform="translate(32 33) scale(0.8) translate(-32 -33)"><use href="#gh" clip-path="url(#gl)"/><g transform="translate(64 0) scale(-1 1)"><use href="#gh" clip-path="url(#gl)"/></g><path d="M31 27c-3 0-5 1-7 3M15 33c3 0 5 1 6 3M31 39c-3 0-5 1-6 4M33 27c3 0 5 1 7 3M49 33c-3 0-5 1-6 3M33 39c3 0 5 1 6 4" fill="none" stroke="#f6faeb" stroke-width="2.4" stroke-linecap="round"/></g></svg><span>Memoory</span></div>
    <h1>Memoory, from first commit to a live Kubernetes app</h1>
-   <p>Twenty-seven pull requests in six days turned an idea, "your purchases, always remembered", into a working product: bills read by OCR and Claude, questions answered from your own documents, daily reminders, an automatic deploy to a free ARM server, a fallback model when Claude is down, and an MCP server so Claude itself can look up your purchases.</p>
+   <p>Twenty-nine pull requests turned an idea, "your purchases, always remembered", into a working product: bills read by OCR and Claude, questions answered from your own documents, daily reminders, an automatic deploy to a free ARM server, a fallback model when Claude is down, an MCP server so Claude itself can look up your purchases, and two A2A agents, one of which plans its own steps.</p>
    <p>This guide is the whole journey in one place: every tool, why it was picked, how it is used in the code, every setup click, and every mistake and its fix. Read it top to bottom once, then use it as a reference.</p>
    <a class="live" href="https://memoory.duckdns.org">memoory.duckdns.org</a>
    <div class="figs">
-    <div><b>26</b><span>pull requests merged (+1 on hold)</span></div>
-    <div><b>173</b><span>tests (136 backend, 37 frontend)</span></div>
+    <div><b>29</b><span>pull requests merged</span></div>
+    <div><b>192</b><span>tests (155 backend, 37 frontend)</span></div>
     <div><b>6</b><span>CI jobs on every PR</span></div>
     <div><b>₹0</b><span>monthly hosting</span></div>
    </div>
@@ -130,6 +130,7 @@ table{border-collapse:collapse;width:100%;font-size:15px}th,td{text-align:left;v
    <tr><td><b>Claude Haiku</b> (<code>claude-haiku-5-5</code>)</td><td>LLM for reading bills and answering</td><td>Fast and cheap; forced tool calls give guaranteed JSON</td><td><code>app/llm.py</code></td></tr>
    <tr><td><b>Ollama</b> (<code>qwen2.5:3b</code>)</td><td>Runs a small open LLM on our own server</td><td>Free fallback when Claude fails; no data leaves the VM. JSON schema in <code>format</code> = constrained output</td><td><code>app/llm.py</code> (<code>call_ollama</code>), <code>deploy/k8s/ollama.yaml</code></td></tr>
    <tr><td><b>MCP Python SDK</b> (<code>mcp</code> 2.3)</td><td>Model Context Protocol: tools an AI assistant can call</td><td>Official SDK; streamable HTTP; lets Claude Code/Desktop read your purchases</td><td><code>app/mcp_server.py</code>, <code>app/tokens.py</code>, <code>app/token_auth.py</code></td></tr>
+   <tr><td><b>A2A Python SDK</b> (<code>a2a-sdk</code> 1.4)</td><td>Agent2Agent protocol: agents discover each other by Agent Card and hand over tasks</td><td>Official SDK; JSON-RPC; same tokens as MCP</td><td><code>app/agents/</code> (<code>advisor.py</code>, <code>agent_loop.py</code>, <code>bill_reader.py</code>)</td></tr>
    <tr><td><b>fastembed + bge-small-en-v1.5</b></td><td>Local embedding model (384 numbers per text), ONNX on CPU</td><td>Free, private, ~67 MB, no PyTorch; baked into the image so it works offline</td><td><code>app/embeddings.py</code>, <code>/opt/models</code></td></tr>
    <tr><td><b>Google Sign-In</b></td><td>ID token proving who the user is</td><td>Identity only, so no client secret or redirect URIs; backend issues its own httpOnly JWT cookie</td><td><code>app/auth.py</code>, <code>LoginPage.jsx</code></td></tr>
    <tr><td><b>YAML rules + worker</b></td><td>Tiny rules language for reminders, run daily</td><td>Rules are data, not code: readable, validated, can't execute anything</td><td><code>backend/rules/notifications.yaml</code>, <code>app/rules.py</code>, <code>app/worker.py</code></td></tr>
@@ -193,7 +194,7 @@ table{border-collapse:collapse;width:100%;font-size:15px}th,td{text-align:left;v
   <li><span class="n">#23</span><h3>Brain logo, moving sky-blue theme, interactive page</h3><p>Your brain logo redrawn as SVG; sky-blue palette; a slowly moving background (drifting light + gliding household drawings); greeting with clickable "ending soon" / "missing details" filters; tab counts; instant search; one-tap example questions; loading placeholders. Motion stops for reduced-motion users.</p><p class="learn">Learn: load once, filter in the browser, and tabs and search become instant at household scale.</p></li>
   <li><span class="n">#24</span><h3>MCP server for Claude</h3><p>Five read-only tools at <code>/api/mcp</code> (search_products, get_product, upcoming_expiries, list_reminders, ask_my_bills). Personal access tokens created in the app's <b>Connect AI</b> panel: shown once, SHA-256 hash stored, revocable. Tests use the official MCP client.</p><p class="learn">Learn: AI assistants can be prompt-injected, so the tools only read. The worst case is reading your own data.</p></li>
   <li><span class="n">#25</span><h3>Search: each word, products and covers</h3><p>Found by asking Claude "car insurance" through MCP: nothing came back. The search matched the whole phrase and ignored covers. Now every word must appear somewhere in the product or its covers (type, name, provider, policy number); same rule in the app's search box.</p><p class="learn">Learn: real use finds bugs that unit tests written by the same person miss.</p></li>
-  <li><span class="n">#26</span><h3>A2A agents (on hold, not merged)</h3><p>Coverage Advisor and Bill Reader agents with Agent Cards; the Advisor hands bill reading to the Bill Reader over A2A with the user's own token. Built and tested, kept open for later.</p><p class="learn">Learn: MCP gives an AI tools; A2A lets one agent hand a whole task to another.</p></li>
+  <li><span class="n">#26</span><h3>A2A agents, with an agentic Coverage Advisor</h3><p>Coverage Advisor and Bill Reader agents with Agent Cards. First built with fixed routing (a bill goes to the Bill Reader, a question to RAG), then made agentic: Claude gets three read-only tools and decides which to call, including handing the bill to the Bill Reader over A2A with the user's own token. Fixed routing stays as the fallback. Merged 28 Dec and checked live.</p><p class="learn">Learn: two agents talking isn't "agentic" until the model chooses the steps. MCP gives an AI tools; A2A lets one agent hand a whole task to another.</p></li>
   <li><span class="n">#27</span><h3>README polish</h3><p>Logo, live link, badges, screenshots (sample data), a Mermaid architecture diagram, how each AI part works, stack, roadmap. Architecture diagrams redrawn to match the code; empty placeholder folders removed.</p><p class="learn">Learn: check every claim in the docs against the code. One was wrong.</p></li>
  </ol>
 </div></section>
@@ -399,6 +400,37 @@ def upcoming_expiries(ctx: Context, days: int = 30) -&gt; list[Expiry]:
   <li><b>Moving background:</b> two fixed pseudo-elements on <code>body</code> (<code>::before</code> drifting light, <code>::after</code> gliding drawings) that animate only <code>transform</code>, which the GPU handles cheaply. <code>prefers-reduced-motion</code> turns all of it off.</li>
   <li><b>Two CSS traps found by screenshots:</b> the body's own background painted over the negative-z-index layers (moved the colour to <code>:root</code>); the header's <code>backdrop-filter</code> made it the containing block for the fixed Connect AI panel, clipping it to 60 px (render it with a React portal into <code>&lt;body&gt;</code>).</li>
  </ul></div>
+
+ <div class="deep"><h3>15. A2A agents: the Coverage Advisor plans, the Bill Reader reads</h3>
+ <div class="flow"><span>Another agent / CLI</span><i>→</i><span>Coverage Advisor (A2A + token)</span><i>→</i><span>Claude picks a tool</span><i>→</i><span>Bill Reader agent (A2A) / search / ending soon</span><i>→</i><span>Claude answers with citations</span></div>
+ <div class="two">
+  <div><ul>
+   <li><b>Two agents</b> in the backend, official <code>a2a-sdk</code> 1.4. Each publishes an <b>Agent Card</b> at <code>&lt;path&gt;/.well-known/agent-card.json</code>: name, skills, input types, endpoint, auth. Same <code>mem_</code> tokens as MCP.</li>
+   <li><b>Agent loop</b> (<code>app/agents/agent_loop.py</code>): Claude gets a goal and three read-only tools, <code>read_attached_bill</code> (only when a bill is attached), <code>search_my_bills</code> and <code>covers_ending_soon</code>. It calls tools, reads the results, and repeats until it answers.</li>
+   <li><b>Delegation:</b> <code>read_attached_bill</code> fetches the Bill Reader's card and sends it the files over A2A with the user's own token, so the Bill Reader acts for that user only.</li>
+   <li><b>Guards:</b> at most 5 rounds, then the last call offers no tools; the bill is read once; dates are worked out in code; citations the tools never returned are removed; bill text is data, not instructions.</li>
+   <li><b>Fallback:</b> no Claude → fixed routing (bill → Bill Reader, question → RAG with Ollama). The reply says <code>"mode": "agent"</code> or <code>"fixed"</code>.</li>
+   <li><b>Seen live (28 Dec):</b> a coffee-maker bill + "Do I already own something like this?" → Claude called the Bill Reader, then searched "coffee maker drip coffee machine Preethi", and noticed the same invoice number was already saved.</li>
+  </ul></div>
+  <div>
+<pre><code># backend/app/agents/agent_loop.py (shortened)
+for step in range(MAX_STEPS + 1):
+    last = step == MAX_STEPS
+    response = create(client, system=system,
+        tools=run.tools(), messages=messages,
+        tool_choice={"type": "none"} if last
+                    else {"type": "auto"})
+    calls = [b for b in response.content
+             if b.type == "tool_use"]
+    if not calls:                  # Claude answered
+        return final_text(response)
+    messages.append({"role": "assistant",
+                     "content": response.content})
+    messages.append({"role": "user", "content": [
+        tool_result(c, await run_tool(run, c.name, c.input))
+        for c in calls]})</code></pre>
+  </div>
+ </div></div>
 </div></section>
 
 <style>
@@ -538,6 +570,9 @@ kubectl -n memoory exec deploy/backend -- python -c "import urllib.request; prin
    <tr><td>"car insurance" found nothing</td><td>Search matched the whole phrase, ignored covers</td><td>Each word, products and covers (PR #25).</td></tr>
    <tr><td>ChatGPT can't connect to the MCP server</td><td>ChatGPT supports only OAuth / no auth, no custom header</td><td>OAuth for MCP is on the roadmap.</td></tr>
    <tr><td>A2A: damaged PDF crashed the Bill Reader</td><td>OCR error not caught; found only by running it over real HTTP</td><td>Reply with a readable message + a test (PR #26).</td></tr>
+   <tr><td>"Python was not found" running the A2A CLI on Windows</td><td>Python not installed; Windows offered its Store alias instead</td><td>Run the CLI in Docker (<code>python:3.13-slim</code>, folder mounted), no Python needed.</td></tr>
+   <tr><td><code>No module named 'app.agents'</code></td><td>Laptop copy older than the A2A merge</td><td><code>git checkout main</code> and <code>git pull</code>.</td></tr>
+   <tr><td>Bill Reader would be called twice if Claude failed midway</td><td>Fallback re-ran the whole request</td><td>Reuse the bill already read.</td></tr>
   </tbody>
  </table>
 </div></section>
@@ -620,9 +655,10 @@ scp -i "$HOME\.ssh\memoory.key" ubuntu@130.210.117.132:~/memoory.dump .</code></
   <div><b>What happens when Claude is down?</b><p>Every call falls back to Ollama on the same VM with the same prompt and JSON schema (constrained decoding), then the same validation. Slower, less accurate, but the user always reviews before saving.</p></div>
   <div><b>What is your MCP server?</b><p>Five read-only tools inside the backend at /api/mcp. Claude Code or Desktop connects with a personal access token; only its hash is stored, and every query is scoped to its owner.</p></div>
   <div><b>Why are the MCP tools read-only?</b><p>An AI assistant can be steered by text in a page or a document. With read-only tools the worst case is reading your own data; writes would need a confirmation step.</p></div>
-  <div><b>MCP vs A2A?</b><p>MCP gives an AI tools to call. A2A lets one agent hand a whole task to another agent and get a result, discovered through its Agent Card. I built both; A2A is on hold.</p></div>
+  <div><b>MCP vs A2A?</b><p>MCP gives an AI tools to call. A2A lets one agent hand a whole task to another agent and get a result, discovered through its Agent Card. I built both.</p></div>
+  <div><b>Is your Advisor really agentic?</b><p>Yes: Claude chooses the steps. For a bill plus "do I own one?", it called the Bill Reader agent, then searched my purchases. Code only runs the tools it asks for, capped at 5 rounds, with fixed routing as the fallback.</p></div>
   <div><b>Tell me about a bug you found.</b><p>Asking Claude "car insurance" through my MCP server returned nothing: search matched the whole phrase and ignored covers. Now each word can match the product or any cover, in SQL and in the app.</p></div>
-  <div><b>What would you do next?</b><p>OAuth for MCP so ChatGPT and claude.ai can connect, per-token rate limits to cap AI spend, off-site backups including bill files, and merging the A2A agents.</p></div>
+  <div><b>What would you do next?</b><p>OAuth for MCP so ChatGPT and claude.ai can connect, per-token rate limits to cap AI spend, off-site backups including bill files, and letting the Advisor use the Ollama model for planning once a bigger local model fits.</p></div>
  </div>
 </div></section>
 
@@ -638,14 +674,14 @@ scp -i "$HOME\.ssh\memoory.key" ubuntu@130.210.117.132:~/memoory.dump .</code></
 </style>
 <section class="band next" id="next"><div class="wrap">
  <h2>What's next</h2>
- <p>All planned PRs are done except A2A, which is on hold. Ideas for later, none started:</p>
+ <p>All planned PRs are done, A2A included. Ideas for later, none started:</p>
  <div class="nx">
-  <div><b>A2A agents (#26)</b><p>Built and tested; merge it when you want the Advisor → Bill Reader handoff live.</p></div>
+  <div><b>RAG evaluation</b><p>A fixed set of questions with expected answers, run in CI, so a change to search or prompts can't quietly make answers worse.</p></div>
   <div><b>OAuth for MCP</b><p>So ChatGPT and claude.ai connectors can use Memoory too, with a "Sign in with Google → Allow" page.</p></div>
   <div><b>Rate limits per token</b><p>Cap AI calls per hour so a leaked token can't run up Claude charges. Until then, set a Console spend limit.</p></div>
   <div><b>Off-site backups</b><p>Copy database dumps and the bill files (SeaweedFS) off the VM, so losing the VM loses nothing.</p></div>
  </div>
- <p style="margin-top:24px;font-size:14px">Source: github.com/SundarChandran/Memoory, docs/decisions.md and PRs #1–#27. Updated 20 December 2026.</p>
+ <p style="margin-top:24px;font-size:14px">Source: github.com/SundarChandran/Memoory, docs/decisions.md and PRs #1–#29. Updated 28 December 2026.</p>
 </div></section>
 
 <script>
