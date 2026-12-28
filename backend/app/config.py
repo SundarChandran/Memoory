@@ -52,5 +52,11 @@ class Settings(BaseSettings):
     # React dev server, allowed to call the API with cookies.
     cors_origins: list[str] = ["http://localhost:5173"]
 
+    # A2A agents (app/agents/). Public: the API's address as other agents see it,
+    # written into the agent cards. Internal: how the Advisor reaches the Bill
+    # Reader inside the same pod, without going out to the internet and back.
+    public_api_url: str = "http://localhost:8000"     # production: https://<domain>/api
+    internal_api_url: str = "http://127.0.0.1:8000"
+
 
 settings = Settings()

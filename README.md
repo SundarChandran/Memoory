@@ -31,6 +31,7 @@ reminds you before any of them ends, and answers questions from your own documen
 - **Reminds you in time.** A daily worker runs YAML rules ("30 days before a cover ends") and fills the notification bell.
 - **Answers from your own documents.** "Is my fridge compressor still covered?" gets an answer with citations to the exact bill (hybrid RAG).
 - **Works from Claude.** Memoory is an MCP server, so Claude Code or Claude Desktop can look up your purchases. Read-only, with revocable tokens.
+- **Has its own AI agents.** A Coverage Advisor agent plans its own steps: it searches your bills, checks what ends soon, and hands a new bill to a Bill Reader agent over the A2A protocol.
 - **Keeps working when Claude doesn't.** If the Claude API fails, a small open model (Ollama) on the same server takes over.
 
 <table>
@@ -51,6 +52,7 @@ reminds you before any of them ends, and answers questions from your own documen
 flowchart LR
     User([You]) -->|HTTPS| Web["React app<br/>(nginx)"]
     Claude(["Claude Code /<br/>Claude Desktop"]) -->|MCP + token| API
+    Agent(["Other AI agents"]) -->|A2A + token| API
     Web -->|/api| API["FastAPI"]
     API --> OCR["Tesseract OCR"]
     API --> LLM["Claude Haiku<br/>→ Ollama fallback"]
@@ -66,6 +68,7 @@ flowchart LR
 | **Ask (RAG)** | Each document is chunked and embedded locally (`bge-small`, 384 dims). A question runs **vector search and Postgres full-text search**, merged with **reciprocal rank fusion**; Claude answers only from those sources and cites them `[S1]`. Every query is filtered by user. |
 | **LLM fallback** | Claude first; on any failure the same prompt and JSON schema go to **Ollama** (`qwen2.5:3b` on the VM's CPU) with constrained decoding, then through the same validation. |
 | **Reminders** | A Kubernetes CronJob runs YAML rules daily. A dedupe key + `ON CONFLICT DO NOTHING` means a rule never notifies twice. |
+| **A2A agents** | Two agents with Agent Cards. The **Coverage Advisor** is agentic: Claude gets three read-only tools (read the attached bill, search my bills, covers ending soon) and decides which to call, up to 5 rounds. Reading a bill means calling the **Bill Reader** agent over A2A with the user's own token. If Claude is down, it falls back to fixed routing. |
 | **MCP server** | Inside the backend at `/api/mcp` (official MCP SDK, streamable HTTP). Five read-only tools. Personal access tokens: shown once, only a SHA-256 hash stored, revocable. |
 
 More in [docs/architecture](docs/architecture/README.md) (diagrams per flow) and [docs/decisions.md](docs/decisions.md) (every choice and why). The whole journey, PR by PR, with setup steps, problems and fixes, commands and interview answers, is in [docs/build-guide.html](docs/build-guide.html) (download it and open it in a browser).
@@ -78,7 +81,7 @@ More in [docs/architecture](docs/architecture/README.md) (diagrams per flow) and
 | Backend | FastAPI, SQLAlchemy 2, Alembic, Pydantic |
 | Data | PostgreSQL 16 + pgvector, SeaweedFS (S3 API) for files |
 | AI | Claude Haiku (Anthropic API), Ollama fallback, fastembed `bge-small-en-v1.5`, Tesseract OCR |
-| Integration | MCP server (official Python SDK) |
+| Integration | MCP server (official Python SDK), A2A agents (official `a2a-sdk`) |
 | Auth | Google sign-in → our own JWT in an httpOnly cookie; personal access tokens for MCP |
 | Infra | k3s (single-node Kubernetes) on an Oracle Cloud Always Free ARM VM, Traefik, cert-manager + Let's Encrypt |
 | CI/CD | GitHub Actions: tests on every PR, multi-arch images to GHCR, automatic deploy over SSH |
@@ -87,7 +90,7 @@ More in [docs/architecture](docs/architecture/README.md) (diagrams per flow) and
 
 ## Engineering notes
 
-- **Tests:** 136 backend tests against a real Postgres + pgvector (including MCP tests with the official MCP client) and 37 frontend tests. CI fails if database tests skip.
+- **Tests:** 155 backend tests against a real Postgres + pgvector (including MCP tests with the official MCP client, and A2A tests with the official A2A client and a scripted fake Claude for the agent loop) and 37 frontend tests. CI fails if database tests skip.
 - **Security:** non-root containers, Kubernetes NetworkPolicies (deny by default; only the app's own pods reach the database and storage), secrets only in Kubernetes Secrets, the session token never visible to JavaScript, MCP tools read-only because AI assistants can be prompt-injected.
 - **Operations:** nightly `pg_dump` with a restore check, migrations on every deploy before the new pods start, `/health/ready` checked after each deploy, roll back by redeploying any commit.
 - **AI cost control:** the LLM is called once per bill and once per question; tests never call the API.
@@ -185,6 +188,8 @@ npm test
 | POST | `/notifications/{id}/read`, `/notifications/read-all`, `/notifications/{id}/dismiss` | Read / dismiss |
 | GET / POST / DELETE | `/tokens`, `/tokens/{id}` | Personal access tokens for AI assistants (the token is returned only by POST) |
 | POST | `/mcp` | MCP server (streamable HTTP); needs `Authorization: Bearer mem_...` |
+| GET | `/a2a/{advisor,bill-reader}/.well-known/agent-card.json` | A2A Agent Cards (public) |
+| POST | `/a2a/advisor`, `/a2a/bill-reader` | A2A JSON-RPC; needs `Authorization: Bearer mem_...` |
 
 </details>
 
@@ -202,6 +207,18 @@ Memoory is also an MCP server, so an AI assistant can look up your purchases, co
 3. Ask, e.g. *"What warranties end in the next 60 days?"* or *"Is my washing machine motor covered?"*
 
 Tools: `search_products` (every word must appear in the product or its covers, so "car insurance" works), `get_product`, `upcoming_expiries`, `list_reminders`, `ask_my_bills`. Revoke a token in the same panel and that app loses access at once. Locally the server is `http://localhost:8000/mcp`. To try it without an AI app: `npx @modelcontextprotocol/inspector`, transport "Streamable HTTP", that URL, and an `Authorization: Bearer mem_...` header.
+
+## Talk to its agents (A2A)
+Memoory runs two agents that other AI agents (or you) can call over the [A2A protocol](https://a2a-protocol.org), with the same tokens as MCP:
+
+- **Coverage Advisor** `https://memoory.duckdns.org/api/a2a/advisor`: "Is my fridge compressor still covered?", "Do I need the extended warranty on this?" (with a bill attached). Claude decides which tools to use; reading a bill is handed to the Bill Reader agent. The reply's JSON lists the steps it took.
+- **Bill Reader** `https://memoory.duckdns.org/api/a2a/bill-reader`: reads a bill and returns its details. Saves nothing.
+
+Each agent describes itself in its Agent Card at `<agent URL>/.well-known/agent-card.json`. To try them (inside `backend/`, with a token from **Connect AI**):
+```
+python -m app.agents.cli --token mem_... "What ends in the next 60 days?"
+python -m app.agents.cli --token mem_... --file bill.pdf "Do I already own something like this?"
+```
 
 ## CI/CD
 
@@ -233,7 +250,7 @@ One Oracle Cloud Always Free ARM VM (4 cores, 24 GB) running k3s, HTTPS from Let
 
 ```
 frontend/          React + Vite app, nginx config for production
-backend/           FastAPI: API, OCR + LLM extraction, RAG, MCP server, daily worker
+backend/           FastAPI: API, OCR + LLM extraction, RAG, MCP server, A2A agents (app/agents/), daily worker
 deploy/            k3s: Kubernetes manifests (k8s/), cluster setup, scripts, backups
 .github/workflows/ CI, image publishing, deploy
 docs/              Architecture diagrams, decisions, screenshots
@@ -247,7 +264,7 @@ docs/              Architecture diagrams, decisions, screenshots
 - [x] Live on Kubernetes with CI/CD, backups and automatic deploys
 - [x] Ollama fallback, mobile layout, theme
 - [x] MCP server for Claude
-- [ ] A2A agents (Coverage Advisor → Bill Reader): built in [#26](https://github.com/SundarChandran/Memoory/pull/26), on hold
+- [x] A2A agents: an agentic Coverage Advisor that delegates bill reading to a Bill Reader
 - [ ] OAuth for MCP, so ChatGPT and claude.ai connectors can use it too
 - [ ] Rate limits per token, off-site backups (including bill files)
 

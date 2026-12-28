@@ -23,7 +23,7 @@ Out of scope: EMI or payment tracking, and bill payments (CRED already does this
 | Workflow DSL | YAML rules run by a background worker |
 | CI/CD | GitHub Actions (public repo, free runners) |
 | Hosting | k3s on Oracle Cloud Always Free |
-| Integration | MCP server (A2A agents built in PR #26, on hold) |
+| Integration | MCP server + A2A agents |
 
 ### Note: login flow (2026-12-13)
 1. React shows the "Sign in with Google" button and receives an **ID token**.
@@ -55,7 +55,7 @@ Why not the full OAuth redirect flow: we only need identity, not access to Googl
 - Every LLM value is validated with the same Pydantic rules as user input. A bad value is dropped, not saved, and becomes a question.
 - The backend decides *which* fields are missing; the LLM only writes the question text (with a default if its text is unusable).
 - Cover rule: Indian products have a warranty, a guarantee, or both. Cover counts as missing only when **both** are empty, so a guarantee-only bill gets no warranty question. 0 years is a valid answer ("no cover").
-- Questions appear on the review form for now. The chat-style fill-in (section 5, step 4) is not built yet.
+- Questions appear on the review form for now. The chat-style fill-in (section 5, step 4) comes with the Extractor agent.
 - Nothing becomes a product until the user presses Save (`POST /documents/{id}/confirm`). A failed read still lets the user fill the form by hand.
 - The bill text is never logged.
 - Documents found later: `POST /products/{id}/documents` links the files at once; values the product doesn't have yet come back as suggestions, applied only when the user presses Apply. Existing values are never overwritten.
@@ -157,10 +157,32 @@ The backend talks plain **S3 API through boto3**, so the storage provider can ch
 6. The document is chunked and embedded into pgvector for RAG.
 
 ## 6. Agents (A2A)
-On hold (2026-12-17). Built in PR #26 (Coverage Advisor that delegates bill reading to a Bill Reader agent over A2A) but not merged; the app works without it.
-The original plan:
-- **Extractor agent**: OCR output → structured fields, and asks the follow-up questions for missing ones.
-- **Advisor agent**: lifespan estimates, danger flags, and answers to coverage questions.
+Built in PR #26 (2026-12-17), with the official A2A Python SDK (`a2a-sdk` 1.4, protocol 1.0, JSON-RPC binding):
+- **Bill Reader** (`/a2a/bill-reader`): reads a bill (PDF/JPEG/PNG or its text) with the same OCR + LLM pipeline as uploads and returns the fields. Saves nothing.
+- **Coverage Advisor** (`/a2a/advisor`): answers "am I covered?" from the user's bills (the same RAG as Ask) and lists the covers still in force on the products the answer is about. Sent a bill, it **delegates the reading to the Bill Reader over A2A**: it fetches the Bill Reader's Agent Card, calls the endpoint the card names, and advises on the result.
+
+(The earlier plan named an "Extractor" and an "Advisor"; the Extractor became the Bill Reader. Lifespan estimates and danger flags are not in this version.)
+
+### Note: A2A agents (2026-12-17)
+- **Why A2A next to MCP:** MCP gives an AI assistant *tools* to call; A2A lets one *agent* hand a whole task to another agent and get a result back, without knowing how it works inside. The Advisor doesn't know about OCR or prompts; it only knows the Bill Reader's card ("reads a bill, returns fields").
+- **Discovery:** each agent publishes an Agent Card at `<path>/.well-known/agent-card.json`: name, skills with examples, input types, endpoint, and how to authenticate. Cards are public; sending messages needs a token.
+- **Auth:** the same personal access tokens as MCP (shared `app/token_auth.py`), declared in the card as an HTTP bearer scheme. The Advisor calls the Bill Reader **with the user's own token**, so the Bill Reader acts for that user and never more.
+- **Where they run:** in the backend, like MCP. The card shows the public URL (`PUBLIC_API_URL`, filled from `site.env` by kustomize); the Advisor reaches the Bill Reader inside the pod (`INTERNAL_API_URL`, 127.0.0.1) instead of going out to the internet and back.
+- **One message per request** (no long-running tasks, no streaming): answers take seconds with Claude. Errors (no file, damaged PDF, LLM down, Bill Reader unreachable) come back as a plain message, not a protocol error.
+- **Tests** use the official A2A client in-process, including the real Advisor -> Bill Reader handoff; the LLM and OCR are mocked. Running the agents for real over HTTP found that an OCR error crashed the Bill Reader; that's fixed and has its own test.
+
+### Note: the Advisor plans its own steps (2026-12-28)
+- **Before:** fixed routing, a plain `if` in code: a file attached -> Bill Reader, a question -> RAG. Two agents, but the AI didn't choose anything.
+- **Now (agent mode):** Claude gets a goal and three read-only tools, and decides which to call and in what order (`app/agents/agent_loop.py`):
+  - `read_attached_bill`: hands the attached bill to the Bill Reader **over A2A** (only offered when a bill is attached).
+  - `search_my_bills`: the same hybrid search as Ask; sources are numbered `[S1]...` across searches.
+  - `covers_ending_soon`: covers ending in the next N days.
+  So "Do I need the extended warranty on this fridge?" + a bill becomes: read the bill, search for fridges already owned, then answer. A fixed `if` couldn't do that combination.
+- **Guards:** tools are read-only and scoped to the user; bill text reaches Claude only as tool results, treated as data (prompt injection); at most 5 rounds of tool calls, then the last call offers no tools so Claude must answer; the bill is read once even if Claude asks twice; citations of sources the tools never returned are removed.
+- **Dates are worked out in code,** not by the LLM: the bill tool returns "Warranty until 28 Dec 2027 (365 days left)".
+- **Fallback:** if Claude can't be used (no key, API down), the Advisor uses the old fixed routing, whose answers still have the Ollama fallback. The 3B Ollama model isn't trusted to plan tool calls. The reply's JSON says which mode answered (`"mode": "agent"` or `"fixed"`) and, in agent mode, the steps taken.
+- **Cost:** one question is 2-3 Haiku calls instead of 1 (each round is a call), still a few paise.
+- **Tests** script a fake Claude (which tools it calls, then its answer) and check what the tools returned to it, that another user's data never reaches it, the step limit, and the fallback.
 
 ## 7. MCP server tools
 Built in PR #24 (2026-12-17). Read-only, five tools:
