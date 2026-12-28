@@ -1,12 +1,17 @@
 """Coverage Advisor agent: "Is my fridge compressor covered?", "My car insurance?"
 
-- A question: answered from the user's own bills (the same RAG as Ask), plus the
-  covers still in force on the products the answer is about.
-- A bill (file parts): the Advisor doesn't read bills itself. It finds the Bill
-  Reader agent through its Agent Card and sends it the files over A2A, on the
-  user's behalf (with the user's token), then advises on the new purchase.
-  That handoff is the agent-to-agent part.
+Agent mode (normal): Claude plans with tools (agent_loop.py). It decides when to
+search the user's bills, when to check what ends soon, and when to hand an
+attached bill to the Bill Reader agent over A2A. That handoff is the
+agent-to-agent part: the Advisor finds the Bill Reader through its Agent Card
+and calls it on the user's behalf (with the user's token).
+
+Fixed routing (fallback, when Claude can't be used):
+- A question: answered from the user's own bills (the same RAG as Ask, which has
+  the Ollama fallback), plus the covers still in force on those products.
+- A bill: sent to the Bill Reader, then advice on the new purchase.
 """
+import logging
 from datetime import date
 
 import anyio.to_thread
@@ -21,13 +26,15 @@ from a2a.types import AgentSkill, Part, Role, SendMessageRequest
 from sqlalchemy import select
 
 from app import clock, rag
-from app.agents import bill_reader
+from app.agents import agent_loop, bill_reader
 from app.agents.common import build_card, caller
 from app.config import settings
 from app.db import SessionLocal
 from app.llm import LLMError
 from app.models import Cover, Product
 from app.products import add_years
+
+log = logging.getLogger(__name__)
 
 PATH = "/a2a/advisor"
 BILL_READER_TIMEOUT_SECONDS = 300     # OCR + LLM; up to a few minutes on the Ollama fallback
@@ -38,8 +45,9 @@ COVER_NAMES = {"warranty": "Warranty", "guarantee": "Guarantee", "extended_warra
 CARD = build_card(
     name="Memoory Coverage Advisor",
     description="Answers whether the user's purchases are still covered (warranty, guarantee, "
-                "insurance, AMC) from their own bills, and what to do next. Send a new bill and it "
-                "has the Bill Reader agent read it, then advises on its cover.",
+                "insurance, AMC) and what to do next. It plans its own steps: searches the user's "
+                "bills, checks what ends soon, and has the Bill Reader agent read a new bill. "
+                "The reply's JSON lists the steps it took.",
     path=PATH,
     input_modes=["text/plain", "application/pdf", "image/jpeg", "image/png"],
     skills=[
@@ -142,24 +150,46 @@ def coverage_answer(user_id, question: str) -> tuple[str, dict]:
     return text, data
 
 
+async def fixed_route(files: list[Part], question: str, context: RequestContext,
+                      read_bill) -> tuple[str, dict]:
+    """The fallback: a bill goes to the Bill Reader, a question to RAG (no planning)."""
+    if files:
+        text, data = await read_bill()
+        return text, {**data, "mode": "fixed"}
+    text, data = await anyio.to_thread.run_sync(coverage_answer, caller(context.call_context), question)
+    return text, {**data, "mode": "fixed"}
+
+
 class AdvisorExecutor(AgentExecutor):
     """Replies with one message: advice text + the same as JSON data."""
 
     async def execute(self, context: RequestContext, event_queue: EventQueue) -> None:
-        """Bill files go to the Bill Reader agent; a question is answered here."""
+        """Agent mode first; fixed routing if Claude can't be used."""
         parts = list(context.message.parts)
         files = [p for p in parts if p.HasField("raw")]
+        question = context.get_user_input().strip()[:500]
+        token = context.call_context.state["token"]
+
+        async def read_bill() -> tuple[str, dict]:
+            """The Bill Reader reads the attached files; we add end dates and next steps."""
+            reader_text, data = await ask_bill_reader(files, token)
+            return new_bill_advice(reader_text, data), data
+
         try:
-            if files:
-                reader_text, data = await ask_bill_reader(files, context.call_context.state["token"])
-                text = new_bill_advice(reader_text, data)
+            if not files and len(question) < 3:
+                text, data = "Ask about a purchase, e.g. \"Is my fridge still covered?\"", {}
             else:
-                question = context.get_user_input().strip()
-                if len(question) < 3:
-                    text, data = "Ask about a purchase, e.g. \"Is my fridge still covered?\"", {}
-                else:
-                    text, data = await anyio.to_thread.run_sync(
-                        coverage_answer, caller(context.call_context), question[:500])
+                run = agent_loop.AgentRun(user_id=caller(context.call_context),
+                                          read_bill=read_bill if files else None)
+                try:
+                    text = await agent_loop.agent_answer(run, question)
+                    data = agent_loop.reply_data(run, text)
+                except LLMError:
+                    log.warning("Advisor agent mode unavailable; using fixed routing")
+                    if files and run.bill is not None:     # already read before Claude failed
+                        text, data = run.bill_text, {**run.bill, "mode": "fixed"}
+                    else:
+                        text, data = await fixed_route(files, question, context, read_bill)
         except (A2AError, httpx.HTTPError):   # unreachable, or it failed (A2AClientError is one too)
             text, data = "I couldn't reach the Bill Reader agent. Please try again.", {}
         except LLMError as exc:

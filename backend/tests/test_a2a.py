@@ -3,9 +3,17 @@
 The tests talk to the agents with the official A2A client, in-process: discover
 the agent from its Agent Card, then send messages. The LLM and OCR are mocked;
 the A2A plumbing, the auth and the Advisor -> Bill Reader handoff are real.
+
+The Advisor's agent mode is tested with a scripted fake Claude (FakeClaude):
+each test says which tools "Claude" calls, and checks what the tools returned
+to it and what the user got back. Other Advisor tests run with no API key,
+so they exercise the fixed-routing fallback.
 """
 from datetime import date, timedelta
+from types import SimpleNamespace
 from unittest.mock import patch
+
+import anthropic
 
 import anyio
 import httpx
@@ -16,7 +24,7 @@ from a2a.types import Role, SendMessageRequest
 from fastapi.testclient import TestClient
 
 from app import clock
-from app.agents import advisor, bill_reader
+from app.agents import advisor, agent_loop, bill_reader
 from app.config import settings
 from app.llm import BillExtraction, LLMError
 from app.main import app
@@ -46,6 +54,12 @@ def send(path: str, token: str, parts) -> tuple[str, dict]:
                 reply = list(response.message.parts)
                 return "\n".join(get_text_parts(reply)), next(iter(get_data_parts(reply)), {})
     return anyio.run(run)
+
+
+@pytest.fixture(autouse=True)
+def no_claude(monkeypatch):
+    """No API key: the Advisor uses fixed routing unless a test gives it a FakeClaude."""
+    monkeypatch.setattr(settings, "anthropic_api_key", "")
 
 
 @pytest.fixture
@@ -166,3 +180,127 @@ def test_a_damaged_file_gets_an_explanation_not_an_error(make_user, agents_in_pr
         assert text == "This PDF can't be opened. Is it damaged or password-protected?"
         advice, _ = send(advisor.PATH, token, [new_raw_part(PDF, filename="bill.pdf")])
         assert advice.startswith("The Bill Reader agent couldn't read this bill: This PDF can't be opened.")
+
+
+# ---------- Coverage Advisor: agent mode ----------
+
+def tool_use(name: str, **args):
+    """A Claude response that calls one tool."""
+    return SimpleNamespace(content=[SimpleNamespace(type="tool_use", id=f"call-{name}", name=name, input=args)])
+
+
+def answer(text: str):
+    """A Claude response with the final answer."""
+    return SimpleNamespace(content=[SimpleNamespace(type="text", text=text)])
+
+
+class FakeClaude:
+    """Stands in for the Anthropic client: plays scripted responses and records each call."""
+
+    def __init__(self, *responses):
+        self.responses = list(responses)
+        self.calls: list[dict] = []
+        self.messages = SimpleNamespace(create=self.create)
+
+    def create(self, **kwargs):
+        """Record what the Advisor sent (tools offered, messages so far), return the next response."""
+        self.calls.append({**kwargs, "messages": list(kwargs["messages"])})
+        if kwargs["tool_choice"]["type"] == "none":
+            return answer("Out of steps.")
+        return self.responses.pop(0)
+
+    def tool_results(self, call: int) -> list[str]:
+        """The tool results the Advisor sent to Claude in call number `call`."""
+        return [r["content"] for r in self.calls[call]["messages"][-1]["content"]]
+
+    def offered(self, call: int = 0) -> list[str]:
+        """Names of the tools offered in call number `call`."""
+        return [t["name"] for t in self.calls[call]["tools"]]
+
+
+def test_agent_decides_to_hand_the_bill_to_the_bill_reader(make_user, agents_in_process):
+    """Claude chooses the tools: read the attached bill over A2A, then check what the user owns."""
+    client = make_user()
+    add_product(user_id_of(client), "Whirlpool Fridge")
+    token = new_token(client)
+    fields = {"name": "Godrej Fridge", "purchase_date": clock.today().isoformat(), "warranty_years": "1"}
+    claude = FakeClaude(tool_use("read_attached_bill"),
+                        tool_use("search_my_bills", query="fridge"),
+                        answer("Your new Godrej Fridge has a 1-year warranty. You already have a "
+                               "Whirlpool Fridge [S1]."))
+    with patch.object(agent_loop, "get_client", return_value=claude), \
+            patch.object(bill_reader.ocr, "extract_text", return_value="Godrej fridge bill"), \
+            patch.object(bill_reader, "extract_bill", return_value=BillExtraction(fields=fields)) as reader_llm:
+        text, data = send(advisor.PATH, token, [new_raw_part(PDF, filename="fridge.pdf"),
+                                                 new_text_part("Do I need this fridge's extended warranty?")])
+
+    reader_llm.assert_called_once()                       # the Bill Reader agent did the reading
+    assert claude.offered() == ["read_attached_bill", "search_my_bills", "covers_ending_soon"]
+    assert "Warranty until" in claude.tool_results(1)[0]  # Claude got the end date worked out
+    assert "Whirlpool Fridge" in claude.tool_results(2)[0]
+    assert text == "Your new Godrej Fridge has a 1-year warranty. You already have a Whirlpool Fridge [S1]."
+    assert data["mode"] == "agent"
+    assert [s["tool"] for s in data["steps"]] == ["read_attached_bill", "search_my_bills"]
+    assert data["steps"][0]["agent"] == "Memoory Bill Reader"
+    assert data["bill"]["fields"] == fields
+    assert data["sources"][0]["product_name"] == "Whirlpool Fridge"
+
+
+def test_agent_answers_a_question_without_the_bill_reader(make_user):
+    """No bill attached: the Bill Reader isn't even offered; invented citations are dropped."""
+    client = make_user()
+    swift = add_product(user_id_of(client), "Swift VXi")
+    add_cover(swift, CoverKind.insurance, provider="ICICI Lombard")
+    claude = FakeClaude(tool_use("search_my_bills", query="car insurance"),
+                        answer("Your Swift VXi is insured with ICICI Lombard until 24 Dec 2026 [S1][S9]."))
+    with patch.object(agent_loop, "get_client", return_value=claude):
+        text, data = send(advisor.PATH, new_token(client), [new_text_part("Is my car insured?")])
+
+    assert "read_attached_bill" not in claude.offered()
+    assert "ICICI Lombard" in claude.tool_results(1)[0]
+    assert text == "Your Swift VXi is insured with ICICI Lombard until 24 Dec 2026 [S1]."
+    assert [s["id"] for s in data["sources"]] == ["S1"]
+
+
+def test_agent_checks_what_ends_soon(make_user):
+    client = make_user()
+    add_product(user_id_of(client), "Sony TV", ends_in=10)
+    add_product(user_id_of(client), "Old Mixer", ends_in=200)
+    claude = FakeClaude(tool_use("covers_ending_soon", days=30), answer("Your Sony TV warranty ends soon."))
+    with patch.object(agent_loop, "get_client", return_value=claude):
+        send(advisor.PATH, new_token(client), [new_text_part("What ends this month?")])
+    result = claude.tool_results(1)[0]
+    assert "Sony TV" in result and "(10 days left)" in result and "Old Mixer" not in result
+
+
+def test_agent_tools_only_see_the_users_own_bills(make_user):
+    alice, bob = make_user(), make_user()
+    add_product(user_id_of(bob), "Bob's Secret Car")
+    claude = FakeClaude(tool_use("search_my_bills", query="car"), answer("I couldn't find a car."))
+    with patch.object(agent_loop, "get_client", return_value=claude):
+        send(advisor.PATH, new_token(alice), [new_text_part("Is my car insured?")])
+    assert "Bob's Secret Car" not in claude.tool_results(1)[0]
+
+
+def test_agent_must_answer_after_max_steps(make_user):
+    """A model that keeps calling tools is stopped: the last round offers no tools."""
+    client = make_user()
+    claude = FakeClaude(*[tool_use("covers_ending_soon", days=30)] * agent_loop.MAX_STEPS)
+    with patch.object(agent_loop, "get_client", return_value=claude):
+        text, _ = send(advisor.PATH, new_token(client), [new_text_part("What ends soon?")])
+    assert len(claude.calls) == agent_loop.MAX_STEPS + 1
+    assert claude.calls[-1]["tool_choice"] == {"type": "none"}
+    assert text == "Out of steps."
+
+
+def test_agent_falls_back_to_fixed_routing_when_claude_is_down(make_user):
+    client = make_user()
+    down = FakeClaude()
+    down.messages.create = lambda **_: (_ for _ in ()).throw(
+        anthropic.APIConnectionError(request=httpx.Request("POST", "https://api.anthropic.com")))
+    fake = AskResult("Answered by the fallback.", found=True, sources=[])
+    with patch.object(agent_loop, "get_client", return_value=down), \
+            patch.object(advisor.rag, "ask", return_value=fake):
+        text, data = send(advisor.PATH, new_token(client), [new_text_part("Is my car insured?")])
+    assert text == "Answered by the fallback."
+    assert data["mode"] == "fixed"

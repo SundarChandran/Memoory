@@ -9,7 +9,8 @@ The diagrams below split that picture into one view per question a reader usuall
 3. [Ask flow (RAG)](#3-ask-flow-rag): how a question becomes an answer with citations
 4. [Notification workflow](#4-notification-workflow): how expiry alerts are created
 5. [MCP integration](#5-mcp-integration): how Claude Code / Claude Desktop use Memoory
-6. [Product lifecycle](#6-product-lifecycle): status and flags
+6. [A2A agents](#6-a2a-agents-agentic-coverage-advisor): how the Coverage Advisor plans and delegates to the Bill Reader
+7. [Product lifecycle](#7-product-lifecycle): status and flags
 
 ---
 
@@ -174,7 +175,34 @@ The MCP server runs inside the backend, so it uses the same database code, RAG a
 
 ---
 
-## 6. Product lifecycle
+## 6. A2A agents (agentic Coverage Advisor)
+
+```mermaid
+sequenceDiagram
+    participant Caller as Another agent / CLI
+    participant Adv as Coverage Advisor
+    participant C as Claude Haiku
+    participant BR as Bill Reader agent
+    participant DB as Postgres (user's data)
+
+    Caller->>Adv: A2A message + bill.pdf<br/>"Do I need the extended warranty?"
+    Adv->>C: goal + tools (read_attached_bill, search_my_bills, covers_ending_soon)
+    C-->>Adv: call read_attached_bill
+    Adv->>BR: fetch Agent Card, then A2A message (user's token)
+    BR-->>Adv: fields (OCR + LLM)
+    Adv-->>C: "Godrej Fridge, warranty until 28 Dec 2027 (365 days left)"
+    C-->>Adv: call search_my_bills("fridge")
+    Adv->>DB: hybrid search, this user only
+    Adv-->>C: [S1] Whirlpool Fridge ...
+    C-->>Adv: final answer citing [S1]
+    Adv-->>Caller: answer + JSON (steps, sources, bill)
+```
+
+Claude chooses the steps; the code only runs the tools it asks for. Every tool is read-only and scoped to the user, at most 5 rounds of tool calls are allowed, and if Claude is unavailable the Advisor falls back to fixed routing (bill → Bill Reader, question → RAG).
+
+---
+
+## 7. Product lifecycle
 
 ```mermaid
 stateDiagram-v2

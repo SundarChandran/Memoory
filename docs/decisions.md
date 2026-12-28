@@ -171,6 +171,19 @@ Built in PR #26 (2026-12-17), with the official A2A Python SDK (`a2a-sdk` 1.4, p
 - **One message per request** (no long-running tasks, no streaming): answers take seconds with Claude. Errors (no file, damaged PDF, LLM down, Bill Reader unreachable) come back as a plain message, not a protocol error.
 - **Tests** use the official A2A client in-process, including the real Advisor -> Bill Reader handoff; the LLM and OCR are mocked. Running the agents for real over HTTP found that an OCR error crashed the Bill Reader; that's fixed and has its own test.
 
+### Note: the Advisor plans its own steps (2026-12-28)
+- **Before:** fixed routing, a plain `if` in code: a file attached -> Bill Reader, a question -> RAG. Two agents, but the AI didn't choose anything.
+- **Now (agent mode):** Claude gets a goal and three read-only tools, and decides which to call and in what order (`app/agents/agent_loop.py`):
+  - `read_attached_bill`: hands the attached bill to the Bill Reader **over A2A** (only offered when a bill is attached).
+  - `search_my_bills`: the same hybrid search as Ask; sources are numbered `[S1]...` across searches.
+  - `covers_ending_soon`: covers ending in the next N days.
+  So "Do I need the extended warranty on this fridge?" + a bill becomes: read the bill, search for fridges already owned, then answer. A fixed `if` couldn't do that combination.
+- **Guards:** tools are read-only and scoped to the user; bill text reaches Claude only as tool results, treated as data (prompt injection); at most 5 rounds of tool calls, then the last call offers no tools so Claude must answer; the bill is read once even if Claude asks twice; citations of sources the tools never returned are removed.
+- **Dates are worked out in code,** not by the LLM: the bill tool returns "Warranty until 28 Dec 2027 (365 days left)".
+- **Fallback:** if Claude can't be used (no key, API down), the Advisor uses the old fixed routing, whose answers still have the Ollama fallback. The 3B Ollama model isn't trusted to plan tool calls. The reply's JSON says which mode answered (`"mode": "agent"` or `"fixed"`) and, in agent mode, the steps taken.
+- **Cost:** one question is 2-3 Haiku calls instead of 1 (each round is a call), still a few paise.
+- **Tests** script a fake Claude (which tools it calls, then its answer) and check what the tools returned to it, that another user's data never reaches it, the step limit, and the fallback.
+
 ## 7. MCP server tools
 Built in PR #24 (2026-12-17). Read-only, five tools:
 - `search_products`: find products by name, brand, model or store, with their covers
